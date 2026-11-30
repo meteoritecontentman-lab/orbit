@@ -42,7 +42,7 @@ That is the lesson in one loop: the pile-on is cheap, and getting someone out of
 | **John's morale** | A private mood on John's profile and in the teacher console. Kind DMs move it; the public feed never does. |
 | **Moderation** | Class-safe rules + DeepSeek review **block** a message before it posts. The teacher sees every blocked attempt, with the reason. |
 | **Teacher console** | Roster, live activity log, all DMs, blocked messages, who Noah has turned on, energy override, reset. |
-| **Offline demo** | If no API is reachable, the app runs a scripted version in the browser so a demo never dies. |
+| **Two ways to run** | **Solo:** paste your DeepSeek key in the browser (real AI, single device). **Class server:** one shared room for every phone. |
 
 ---
 
@@ -123,7 +123,10 @@ The repo ships `.github/workflows/deploy.yml`.
 
 Routing uses `HashRouter` (`/#/teacher`), so deep links work at `https://you.github.io/orbit/` with no rewrite rules.
 
-**Important:** GitHub Pages is static hosting. It cannot run the API, so it cannot hold your DeepSeek key. Without a backend, the Pages build automatically runs the **offline demo** (scripted crowd, single-device state) — good for a preview, not for a whole class.
+**Important:** GitHub Pages is static hosting, so it cannot hold a secret. There is **no scripted demo** — the Pages build has two real options:
+
+1. **Solo (single device):** paste your DeepSeek key once. The key stays in that browser's `localStorage`, is sent straight to `api.deepseek.com`, and every crowd reply, DM and callout is a real model call. Perfect on a teacher's laptop, but each phone would have its own room.
+2. **Class server (shared):** host the API (Render blueprint included) and either set the `VITE_API_URL` repo variable before the Pages build, or paste the API address into the connect screen. Then every phone shares one feed, one meter, one teacher console.
 
 ### Backend → Render / Railway / Fly
 
@@ -203,15 +206,15 @@ The model returns an absolute `crowd_energy`; the server only lets one interacti
 
 | Where | What it tells you |
 |---|---|
-| Mobile header | A **DEMO** badge means you're in the offline demo — no server, no AI. |
-| Join screen chips | `AI crowd on` vs `AI error` vs `offline demo`. |
-| Feed tab bar | `live` (AI answering), `scripted` (fallback), `demo` (no server). |
-| Teacher console header | `live · deepseek-flash`, or the error text. |
-| `GET /api/health` | `aiOk`, `aiError`, `aiCalls`. |
+| Mobile header | **SOLO** means the browser is calling DeepSeek directly with your key. |
+| Join screen chips | `solo · your key` vs `class server`, and `AI crowd on` / `AI error`. |
+| Feed tab bar | `live` (server + AI), `solo` (browser + AI), `error` (the last call failed). |
+| Teacher console header | `live · deepseek-flash` or `solo · deepseek-flash`, or the error. |
+| `GET /api/health` | `aiOk`, `aiError`, `aiCalls` (class-server mode only). |
 
-If it says `scripted`, the server is running but the API call failed — the error (bad key, no balance, timeout) is shown in the teacher console and the join screen.
+If the last call failed, the error is shown in the teacher console and on the join screen. There is no fallback to fake replies.
 
-**Offline demo** lives in `client/src/lib/local.ts`. It uses the same seed world and pre-written crowd lines, entirely in `localStorage`. Its teacher password is always **`orbit2026`**.
+**Solo mode** lives in `client/src/lib/solo.ts` + `client/src/lib/direct-ai.ts`. It uses the same seed world, keeps state in `localStorage`, and calls DeepSeek directly from the browser with the key you pasted. The shared system prompt is `content/system-prompt.txt`, used by both the server and the browser. Its teacher password is always **`orbit2026`** (it is a client-side gate, not real auth).
 
 ---
 
@@ -231,6 +234,8 @@ A hard content gate also strips unsafe AI-generated captions and replies (self-h
 
 Everything is visible to the teacher — including DMs. That's the point of the exercise, and the UI says so on the join screen and the profile footer.
 
+**Solo-mode key handling.** If you paste your key on a static build, it is stored in that browser's `localStorage` and sent only to `api.deepseek.com` — it is never in the bundle, the repo, or a page source. Don't do that on a shared or loaner computer, and rotate the key if the machine leaves your hands. For a class, the key belongs on the server, not in a browser.
+
 This is a simulation for a lesson, not a real social network. Don't point it at real people outside the room.
 
 ---
@@ -241,7 +246,7 @@ State is **in memory + `server/data/state.json`** (written on a debounce). No da
 
 - `server/data/` is gitignored.
 - Teacher console → **Clear class activity** keeps the roster, clears comments/DMs/posts and resets energy to 22.
-- **Reset everything** restores the original seed world, including the scripted posts.
+- **Reset everything** restores the original seed world, including the starting posts.
 - Deleting `server/data/state.json` has the same effect on restart.
 
 Sessions are in memory only — if the API restarts, students rejoin with the same real names (they'll get a new `@handle` if someone else already holds theirs).
@@ -265,7 +270,7 @@ Sessions are in memory only — if the API restarts, students rejoin with the sa
 
 | Key | Notes |
 |---|---|
-| `VITE_API_URL` | API origin for the Pages build; blank = same origin / offline demo |
+| `VITE_API_URL` | API origin for the Pages build; blank = same origin, then solo-key mode |
 
 ---
 
@@ -273,17 +278,18 @@ Sessions are in memory only — if the API restarts, students rejoin with the sa
 
 ```
 orbit/
-├── content/seed.json          # the whole starting world (shared by API + demo)
+├── content/seed.json          # the whole starting world (shared by API + solo mode)
+├── content/system-prompt.txt  # the exact DeepSeek system prompt (server + browser)
 ├── client/                    # React + Vite + Tailwind (mobile-first)
 │   └── src/
 │       ├── screens/           # Join, Feed, PostDetail, Messages, Profile, Teacher
 │       ├── components/        # Shell, PostCard, EnergyMeter, Composer, Avatar
-│       ├── lib/               # types, remote API, offline demo, utils
+│       ├── lib/               # types, remote API, solo mode, direct AI, utils
 │       └── store.tsx          # session + live snapshot state
 ├── server/                    # Express API + DeepSeek proxy
 │   └── src/
 │       ├── index.js           # routes, SSE, energy rules, teacher endpoints
-│       ├── ai.js              # system prompt, DeepSeek calls, fallbacks
+│       ├── ai.js              # DeepSeek calls, prompt loading, diagnostics
 │       ├── moderation.js      # flagging + hard content gate
 │       ├── seed.js            # loads content/seed.json
 │       └── store.js           # in-memory + JSON persistence
@@ -318,10 +324,11 @@ GET  /api/health
 | Symptom | Fix |
 |---|---|
 | `Port 8790 already in use` | `PORT=9000 npm run start`, or for dev `ORBIT_API=http://localhost:9000 PORT=9000 npm run dev`. Pick any free ports for `ORBIT_WEB_PORT` / `ORBIT_API`. |
-| Join screen says **offline demo** | The client couldn't reach `/api/health`. Is the API running? On Pages, connect a server from the **Server** panel. |
+| Join screen says **"This build has no crowd yet"** | No server and no saved key. Paste your DeepSeek key (solo) or connect the API. |
+| Phones don't share the same room | You're in **solo** mode. Connect a class server so everyone hits one API. |
 | `npm run test:ai` says key missing | Put `.env` in `server/`, not the repo root. |
-| AI replies are generic | That's the fallback. Check the server log: `[ai] HTTP 401` means a bad key; `rate limit` means you hit the local bucket. |
-| Replies feel canned / repeated | You're probably on the **demo** badge path. Open the app from the running server (`:8790`), not the static `dist` or Pages. |
+| AI replies are generic | They're never scripted. If replies are thin, run `npm run test:ai` and check the AI chip for an error. |
+| Replies feel canned / repeated | They aren't — there is no canned path any more. If replies stop, the API call failed; check the error chip. |
 | Phones can't load the page | Same wifi, correct LAN IP, firewall allowing Node, and use `http://` not `https://`. |
 | Energy barely moves | By design — max ±8 per interaction. Several students need to push together. |
 | Pages shows a blank screen | Confirm Pages source is **GitHub Actions**, and that the deploy workflow succeeded. |

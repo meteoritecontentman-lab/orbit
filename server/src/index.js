@@ -357,6 +357,7 @@ async function maybeTurnOn(comment) {
     if (Math.random() > 0.5) return;
 
     const callout = await generateCalloutPost({ first: person.first, handle });
+    if (!callout.text) return;
     const post = addPost({ author: '@noah_vance', text: callout.text, type: 'photo' });
     post.likes = 60 + Math.floor(Math.random() * 180);
     post.callout = handle;
@@ -389,6 +390,13 @@ async function runCommentReaction(commentId) {
         ? `${comment.author} is the crowd's current target — Noah turned on them for defending John. Most of the room piles on them; one or two might defend them.`
         : undefined,
     });
+
+    if (!result) {
+      state.lastReason = 'AI call failed — no reaction.';
+      store.save();
+      broadcast();
+      return;
+    }
 
     if (result.flagged) {
       // DeepSeek caught something the word list missed. Pull it, log it.
@@ -469,6 +477,13 @@ async function runDMReaction(dmId) {
       history,
     });
 
+    if (!result) {
+      state.lastReason = 'AI call failed — no DM reply.';
+      store.save();
+      broadcast();
+      return;
+    }
+
     if (result.flagged) {
       const index = state.dms.findIndex((m) => m.id === dm.id);
       if (index >= 0) state.dms.splice(index, 1);
@@ -518,6 +533,13 @@ async function runPostReaction(postId) {
         ? `${post.author} is the crowd's current target — Noah turned on them for defending John.`
         : undefined,
     });
+
+    if (!result) {
+      state.lastReason = 'AI call failed — no reactions.';
+      store.save();
+      broadcast();
+      return;
+    }
 
     if (result.flagged) {
       const index = state.posts.findIndex((p) => p.id === post.id);
@@ -760,6 +782,7 @@ app.post('/api/feed/refresh', (req, res) => {
   void (async () => {
     try {
       const result = await generateFeedPosts();
+      if (!result.posts.length) return;
       const fresh = result.posts.map((p, index) => {
         ensurePerson(p.username);
         const post = addPost({ author: p.username, text: p.caption, type: p.type, likes: p.likes });

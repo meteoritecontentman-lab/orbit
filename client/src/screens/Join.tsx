@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Loader2, PlugZap, Shield, Wifi, WifiOff } from 'lucide-react';
+import { ArrowRight, KeyRound, Loader2, PlugZap, Shield, Wifi } from 'lucide-react';
 import { useStore } from '../store';
 import { OrbitMark } from '../components/Shell';
 import { toMessage } from '../lib/errors';
 import { aiState, cn } from '../lib/utils';
 
 export function Join() {
-  const { snap, join, backend, config, connect, goOffline } = useStore();
+  const { snap, join, backend, config, connect } = useStore();
   const navigate = useNavigate();
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
@@ -82,8 +82,8 @@ export function Join() {
               <Shield className="h-3 w-3" /> teacher monitored
             </span>
             <span className="chip">
-              {isLocal ? <WifiOff className="h-3 w-3" /> : <Wifi className="h-3 w-3" />}
-              {isLocal ? 'offline demo' : 'class server'}
+              {isLocal ? <KeyRound className="h-3 w-3" /> : <Wifi className="h-3 w-3" />}
+              {isLocal ? 'solo · your key' : 'class server'}
             </span>
             <span
               className={cn('chip', aiBroken && '!border-rose-500/30 !bg-rose-500/10 !text-rose-300')}
@@ -102,14 +102,14 @@ export function Join() {
               anonymous accounts — this is a class activity.
             </p>
 
-            {isLocal && (
-              <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
-                <span className="font-semibold">Offline demo.</span> The crowd replies are pre-written, so
-                your DeepSeek key isn't being used here. Run the class server for real AI.
+            {isLocal && !aiBroken && (
+              <div className="mt-3 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-emerald-200/90">
+                <span className="font-semibold">Solo mode.</span> Real DeepSeek calls from this browser, using
+                your key. Only this device shares the room — for a whole class, connect the server.
               </div>
             )}
 
-            {aiBroken && !isLocal && (
+            {aiBroken && (
               <div className="mt-3 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-[11px] leading-relaxed text-rose-200">
                 <span className="font-semibold">AI error.</span> {ai?.detail}
               </div>
@@ -186,7 +186,7 @@ export function Join() {
               <div className="mt-3 rounded-xl border border-white/[0.07] bg-ink-900 p-3">
                 <p className="text-[11px] leading-relaxed text-[#7c7c90]">
                   {isLocal
-                    ? 'Running the offline demo. Connect the class server to get real AI reactions shared across every phone.'
+                    ? 'You are in solo mode (this browser, your key). Connect the class server to share one room across every phone.'
                     : 'Connected to a class server.'}{' '}
                   Ask your teacher for the address.
                 </p>
@@ -207,18 +207,6 @@ export function Join() {
                     <span className={cn('text-[11px]', serverMsg === 'Connected.' ? 'text-emerald-400' : 'text-rose-300')}>
                       {serverMsg}
                     </span>
-                  )}
-                  {!isLocal && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await goOffline();
-                        setServerMsg('Switched to offline demo.');
-                      }}
-                      className="ml-auto text-[11px] text-[#6f6f81] underline-offset-2 hover:text-white hover:underline"
-                    >
-                      Use offline demo
-                    </button>
                   )}
                 </div>
               </div>

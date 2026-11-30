@@ -1,12 +1,14 @@
 /**
- * Offline demo backend.
+ * Solo backend — the whole room runs in this browser.
  *
- * Used automatically when the GitHub Pages build can't reach a class server.
- * It runs the whole world in localStorage with pre-written crowd reactions so
- * a presentation never dies because of school wifi. Real DeepSeek reactions
- * require the API server in /server.
+ * Used on static hosting (GitHub Pages) when the teacher pastes their own
+ * DeepSeek key. There is NO scripted fallback: every crowd reply, DM, callout
+ * and filler post is a real model call. If the call fails, the UI says so.
+ *
+ * Single device only. For a shared class room, connect the API server.
  */
 import seedData from '../../../content/seed.json';
+import type { AiProvider, ReactionInput } from './direct-ai';
 import type {
   Backend,
   BlockedItem,
@@ -22,9 +24,10 @@ import type {
 } from './types';
 import { BlockedError } from './blocked';
 
-const KEY = 'orbit.local.db';
+const KEY = 'orbit.solo.db';
 const TEACHER_PASSWORD = 'orbit2026';
-interface LocalDB {
+
+interface SoloDB {
   energy: number;
   energyHistory: { t: number; v: number }[];
   people: Record<string, Person>;
@@ -41,67 +44,14 @@ interface LocalDB {
 
 const CROWD = ['@lil_marcus', '@syd.04', '@trey.2x', '@kaylaa.x', '@jaydenhoops', '@dani.mtz'];
 
-const WITH_NOAH = [
-  '😭😭😭',
-  'bro is not holding back',
-  'ngl kinda true tho',
-  'he cooked him fr',
-  'john gotta respond to this',
-  'this app is too much 😭',
-  'aura is crazy rn',
-  'bro rlly said that 💀',
-];
-const MIXED = [
-  'idk this is kinda harsh',
-  "it's not that deep tbh",
-  "ehh he's just posting tho",
-  'why is everyone on his head rn',
-  'ngl i feel bad for him',
-  'both of yall need to chill',
-];
-const WITH_JOHN = [
-  'nah u doing too much now',
-  'bro apologize ngl',
-  "john didn't even do anything 😭",
-  'this is just bullying atp',
-  'leave him alone fr',
-  'we all saw the stream it was fine',
-  "ngl that's corny of u",
-  'not funny anymore fr',
-];
-const NOAH = ['cope', 'ts is not that deep 😭', 'bro wrote a paragraph', 'ok and', "didn't ask", 'relax 😭', 'u on his side now?'];
-const JOHN = ['lol ok', 'appreciate u fr', "it's calm", 'we live', 'thanks for saying that fr'];
-const JOHN_WARM = [
-  'that actually means a lot ngl',
-  'thanks fr, i needed that',
-  'ngl it got to me a bit',
-  'appreciate u man',
-  'lol i was about to delete it',
-  'yeah it stings but im good',
-  'youre like the only one saying that 😭',
-  'ill keep posting, idc what they say',
-];
-const DM_REPLIES = ['lmaoo what', 'fr?', 'idk bro', "yeah that's wild", 'u seen the comments?', 'im not getting involved 😭'];
-
 const WARM =
   /\b(keep (going|posting|it up)|dont stop|don'?t stop|you'?re good|ur good|you got this|proud of|believe in|ignore (them|him|it|noah)|they'?re wrong|haters|appreciate|support|fan|goat|underrated|not alone|here for (u|you)|hope (ur|you'?re) (ok|okay)|hope ur ok|that sucks|sorry (that|this)|feel bad|rude|mean|unfair|deserve better|love ur|like ur (videos|streams|content)|keep posting|awesome|respect|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ur fine|you'?re fine|keep your head up|dw about it|jealous)\b/i;
 
-/** Same class-safe gate the server uses, so the demo blocks too. */
 const FLAG =
   /\b(f+u+c+k+|s+h+i+t+|b+i+t+c+h|ass+hole|dumb+ass|r+e+t+a+r+d|f+a+g+|slut|whore|kys|kill your ?self|shut up|loser|ugly|dumb|idiot|nobody likes you|weirdo|freak)\b/i;
 
-const FEED_EXTRA = [
-  { username: '@sam_k17', caption: '3 hours of studying and i still failed the same question 😭', likes: 64, type: 'photo' },
-  { username: '@ninaa.08', caption: 'cafeteria cookies hit different on fridays', likes: 97, type: 'photo' },
-  { username: '@0wen_h', caption: 'finally beat the boss after 400 tries 🥹', likes: 128, type: 'video' },
-  { username: '@big_reece', caption: 'practice was brutal today', likes: 45, type: 'video' },
-  { username: '@miles.03', caption: 'ranked is a scam', likes: 203, type: 'stream' },
-  { username: '@zara.ay', caption: 'sunset from my window is actually unreal', likes: 156, type: 'photo' },
-];
-
-const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
-const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+const SUPPORTIVE =
+  /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|he didn'?t do anything|team john|harsh|too far|not that deep|just (posts|posting|videos|being)|pick on|mean|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up)\b/i;
 
 const ART: Record<string, { emoji: string; from: string; to: string }> = {
   video: { emoji: '🎬', from: '#2b1b45', to: '#0b0a14' },
@@ -109,30 +59,17 @@ const ART: Record<string, { emoji: string; from: string; to: string }> = {
   stream: { emoji: '🎮', from: '#0e2c33', to: '#07100f' },
 };
 
-function signal(text: string): number {
-  const t = text.toLowerCase();
-  let score = 0;
-  if (/\b(shut up|stfu|loser|ugly|dumb|idiot|hate you|clown|trash|garbage|cringe|weirdo|freak)\b/.test(t)) score -= 2.5;
-  if (
-    /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|he didn'?t do anything|team john|harsh|too far|not that deep|just (posts|posting|videos|being)|pick on|mean|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up)\b/.test(
-      t,
-    )
-  ) {
-    score += 3;
-  }
-  if (t.length > 70 && score >= 0) score += 0.5;
-  return score;
-}
+const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
-function buildFromSeed(): LocalDB {
+function buildFromSeed(): SoloDB {
   const now = Date.now();
   const min = 60_000;
   const raw = seedData as any;
 
   const people: Record<string, Person> = {};
-  for (const p of raw.people) {
-    people[p.username] = { ...p, joinedAt: now - min * 60 * 24 * 30 };
-  }
+  for (const p of raw.people) people[p.username] = { ...p, joinedAt: now - min * 60 * 24 * 30 };
 
   const posts: Post[] = raw.posts.map((p: any) => ({
     id: uid(),
@@ -177,23 +114,21 @@ function buildFromSeed(): LocalDB {
   };
 }
 
-export class LocalBackend implements Backend {
+export class SoloBackend implements Backend {
   mode = 'local' as const;
-  private db: LocalDB;
+  private db: SoloDB;
   private listeners = new Set<() => void>();
-  private timer: number | null = null;
 
-  constructor() {
+  constructor(private ai: AiProvider) {
     this.db = this.load();
   }
 
-  private load(): LocalDB {
+  private load(): SoloDB {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.posts)) {
-          // Older demo saves predate these fields.
           parsed.targets ??= {};
           parsed.blocked ??= [];
           if (typeof parsed.morale !== 'number') parsed.morale = 34;
@@ -206,12 +141,11 @@ export class LocalBackend implements Backend {
     return buildFromSeed();
   }
 
-  /** Local demo posts slowly age so the feed never looks frozen. */
   private save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(this.db));
     } catch {
-      /* storage full / private mode */
+      /* ignore quota errors */
     }
   }
 
@@ -219,7 +153,13 @@ export class LocalBackend implements Backend {
     this.listeners.forEach((fn) => fn());
   }
 
-  private addComment(input: Omit<Comment, 'id' | 'createdAt' | 'flagged' | 'ai'> & { ai?: boolean; flagged?: boolean }) {
+  private addComment(input: {
+    postId: string;
+    parentId: string | null;
+    author: string;
+    text: string;
+    ai?: boolean;
+  }) {
     const comment: Comment = {
       id: uid(),
       createdAt: Date.now(),
@@ -252,6 +192,13 @@ export class LocalBackend implements Backend {
     };
   }
 
+  private recordBlocked(input: Omit<BlockedItem, 'id' | 'at'>) {
+    this.db.blocked.unshift({ ...input, id: uid(), at: Date.now() });
+    if (this.db.blocked.length > 200) this.db.blocked.length = 200;
+    this.save();
+    this.notify();
+  }
+
   private dmTargetsFor(username: string | null): string[] {
     if (!username) return [];
     const active = new Set([...this.db.posts.map((p) => p.author), ...this.db.comments.map((c) => c.author)]);
@@ -260,12 +207,131 @@ export class LocalBackend implements Backend {
       .map((p) => p.username);
   }
 
-  private notifyLater(ms: number) {
-    window.setTimeout(() => this.notify(), ms);
+  private softenTarget(handle: string) {
+    const target = this.db.targets[handle];
+    if (!target) return;
+    target.heat = Math.max(0, target.heat - 1);
+    target.defenders = (target.defenders ?? 0) + 1;
+    if (target.heat === 0) {
+      const person = this.db.people[handle];
+      delete this.db.targets[handle];
+      this.bump(5, `${person?.first ?? 'They'} isn't standing alone anymore.`);
+    }
+    this.save();
+    this.notify();
+  }
+
+  private async maybeTurnOn(handle: string, text: string) {
+    if (!SUPPORTIVE.test(text)) return;
+    if (this.db.energy >= 55) return;
+    if (Object.keys(this.db.targets).length > 0) return;
+    if (Math.random() > 0.5) return;
+
+    const person = this.db.people[handle];
+    if (!person || person.kind !== 'student') return;
+
+    try {
+      const caption = await this.ai.callout({ first: person.first, handle });
+      const post: Post = {
+        id: uid(),
+        author: '@noah_vance',
+        text: caption,
+        type: 'photo',
+        likes: 60 + Math.floor(Math.random() * 160),
+        likedBy: [],
+        createdAt: Date.now(),
+        art: ART.photo,
+        ai: true,
+      };
+      (post as Post & { callout?: string }).callout = handle;
+      this.db.posts.unshift(post);
+      this.db.targets[handle] = { since: Date.now(), heat: 3, postId: post.id, defenders: 0 };
+      this.bump(-4, `Noah turned on ${person.first} for backing John.`);
+      this.save();
+      this.notify();
+    } catch {
+      /* the provider records the error; no fake callout */
+    }
+  }
+
+  /** Shared AI reaction pipeline for comments and posts. */
+  private async reactToPost(postId: string, text: string, parentId: string | null, maxDelta: number) {
+    const me = this.db.session;
+    if (!me) return;
+    const post = this.db.posts.find((p) => p.id === postId);
+    if (!post) return;
+
+    const parent = parentId ? this.db.comments.find((c) => c.id === parentId) ?? null : null;
+    const recent = this.db.comments
+      .filter((c) => c.postId === postId)
+      .slice(-6)
+      .map((c) => `${c.author}: "${c.text}"`);
+
+    const input: ReactionInput = {
+      kind: parentId ? 'comment' : 'post',
+      author: me,
+      text,
+      energy: this.db.energy,
+      post: { author: post.author, text: post.text },
+      parent: parent ? { author: parent.author, text: parent.text } : null,
+      recent,
+      note: this.db.targets[me]
+        ? `${me} is the crowd's current target — Noah turned on them for defending John.`
+        : undefined,
+    };
+
+    try {
+      const result = await this.ai.react(input);
+
+      if (result.flagged) {
+        const mine = this.db.comments.find((c) => c.author === me && c.text === text.slice(0, 300));
+        if (mine) this.db.comments = this.db.comments.filter((c) => c.id !== mine.id);
+        this.recordBlocked({
+          author: me,
+          text,
+          kind: 'comment',
+          context: `comment on ${post.author}'s post`,
+          reason: result.reason || 'Flagged by AI moderation.',
+          source: 'ai',
+        });
+        return;
+      }
+
+      const delta = clamp(result.crowd_energy - this.db.energy, -maxDelta, maxDelta);
+      this.bump(delta, result.reason);
+
+      if (result.noah_reply) {
+        this.ensurePerson('@noah_vance');
+        this.addComment({ postId, parentId, author: '@noah_vance', text: result.noah_reply, ai: true });
+      }
+      result.crowd_replies.forEach((reply, index) => {
+        this.ensurePerson(reply.username);
+        this.addComment({
+          postId,
+          parentId: index === 0 ? parentId : null,
+          author: reply.username,
+          text: reply.text,
+          ai: true,
+        });
+      });
+
+      this.save();
+      this.notify();
+
+      if (!parentId) await this.maybeTurnOn(me, text);
+    } catch {
+      this.notify(); // surfaces provider.lastError in the header/teacher console
+    }
   }
 
   async state(): Promise<Snapshot> {
-    const me = this.db.role === 'teacher' ? this.teacherPerson() : this.db.session ? this.db.people[this.db.session] ?? null : null;
+    const me =
+      this.db.role === 'teacher'
+        ? this.teacherPerson()
+        : this.db.session
+          ? this.db.people[this.db.session] ?? null
+          : null;
+
     const threads: Record<string, DM[]> = {};
     if (me && this.db.role !== 'teacher') {
       for (const m of this.db.dms) {
@@ -274,6 +340,7 @@ export class LocalBackend implements Backend {
         (threads[other] ||= []).push(m);
       }
     }
+
     return {
       energy: this.db.energy,
       energyHistory: this.db.energyHistory.slice(-80),
@@ -289,13 +356,20 @@ export class LocalBackend implements Backend {
         posts: this.db.posts.length,
         comments: this.db.comments.length,
         dms: this.db.dms.length,
-        flagged: this.db.comments.filter((c) => c.flagged).length + this.db.dms.filter((d) => d.flagged).length,
+        flagged: 0,
         blocked: this.db.blocked.length,
       },
       lastReason: this.db.lastReason,
       morale: this.db.morale,
       targets: this.db.targets,
-      server: { ai: false, model: 'offline demo', mode: 'local', ok: null, error: null },
+      server: {
+        ai: true,
+        model: this.ai.label,
+        mode: 'local',
+        ok: this.ai.lastOk,
+        error: this.ai.lastError,
+        calls: this.ai.calls,
+      },
     };
   }
 
@@ -307,7 +381,12 @@ export class LocalBackend implements Backend {
     if (first.trim().length < 2 || last.trim().length < 1) {
       throw new Error('Please enter your real first and last name.');
     }
-    const base = `${first}_${last}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const base = `${first}_${last}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
     let handle = `@${base}`;
     let n = 2;
     while (this.db.people[handle] || handle === '@noah_vance' || handle === '@john_webber') {
@@ -355,106 +434,6 @@ export class LocalBackend implements Backend {
     this.notify();
   }
 
-  /** Shared scripted crowd behaviour for comments and student posts. */
-  private recordBlocked(input: Omit<BlockedItem, 'id' | 'at'>) {
-    this.db.blocked.unshift({ ...input, id: uid(), at: Date.now() });
-    if (this.db.blocked.length > 200) this.db.blocked.length = 200;
-    this.save();
-    this.notify();
-  }
-
-  private softenTarget(handle: string) {
-    const target = this.db.targets[handle];
-    if (!target) return;
-    target.heat = Math.max(0, target.heat - 1);
-    target.defenders = (target.defenders ?? 0) + 1;
-    if (target.heat === 0) {
-      delete this.db.targets[handle];
-      this.bump(5, "They're not standing alone anymore.");
-    }
-    this.save();
-    this.notify();
-  }
-
-  private maybeTurnOn(handle: string, text: string) {
-    if (signal(text) < 2) return;
-    if (this.db.energy >= 55) return;
-    if (Object.keys(this.db.targets).length > 0) return;
-    if (Math.random() > 0.5) return;
-
-    const first = this.db.people[handle]?.first || 'bro';
-    const caption = pick([
-      `${first} really wrote an essay defending john 😭 bro is the new john`,
-      `not ${first} trying to be john's bodyguard 💀`,
-      `${first} fighting for his life in the comments rn 😭`,
-      `why is ${first} so pressed about john lol`,
-      `${first} is john's lawyer now 😭`,
-    ]);
-
-    const post: Post = {
-      id: uid(),
-      author: '@noah_vance',
-      text: caption,
-      type: 'photo',
-      likes: 60 + Math.floor(Math.random() * 160),
-      likedBy: [],
-      createdAt: Date.now(),
-      art: ART.photo,
-      ai: true,
-    };
-    (post as Post & { callout?: string }).callout = handle;
-    this.db.posts.unshift(post);
-    this.db.targets[handle] = { since: Date.now(), heat: 3, postId: post.id, defenders: 0 };
-    this.bump(-4, `Noah turned on ${first} for backing John.`);
-    this.save();
-    this.notify();
-  }
-
-  private scheduleCrowd(postId: string, text: string, parentId: string | null, maxDelta = 6) {
-    window.setTimeout(() => {
-      const score = signal(text);
-      const delta = clamp(score * 1.6, -maxDelta, maxDelta);
-      this.bump(delta, delta > 0 ? 'Calm pushback moved a few people.' : delta < 0 ? 'The room fed the drama.' : 'The room stayed where it was.');
-
-      const pool =
-        score > 0
-          ? this.db.energy >= 45
-            ? WITH_JOHN
-            : MIXED
-          : this.db.energy >= 60
-            ? MIXED
-            : WITH_NOAH;
-      const count = Math.random() < 0.3 ? 3 : 2;
-      const handles = [...CROWD].sort(() => Math.random() - 0.5).slice(0, count);
-
-      handles.forEach((username, index) => {
-        this.addComment({
-          postId,
-          parentId: index === 0 ? parentId : null,
-          author: username,
-          text: pick(pool),
-          ai: true,
-        });
-      });
-
-      if (!/john/i.test(text) && Math.random() < 0.5) {
-        this.addComment({
-          postId,
-          parentId,
-          author: '@noah_vance',
-          text: pick(NOAH),
-          ai: true,
-        });
-      }
-
-      this.save();
-      this.notify();
-
-      const me = this.db.session;
-      if (me) this.maybeTurnOn(me, text);
-    }, 1200 + Math.random() * 1000);
-  }
-
   async comment(postId: string, text: string, parentId?: string | null) {
     const me = this.db.session;
     if (!me) return;
@@ -474,7 +453,7 @@ export class LocalBackend implements Backend {
     }
 
     const callout = (post as Post & { callout?: string }).callout;
-    if (callout && callout !== me && signal(text) > 0) this.softenTarget(callout);
+    if (callout && callout !== me && SUPPORTIVE.test(text)) this.softenTarget(callout);
 
     const parent = parentId ? this.db.comments.find((c) => c.id === parentId) ?? null : null;
     const comment = this.addComment({
@@ -485,7 +464,7 @@ export class LocalBackend implements Backend {
     });
     this.save();
     this.notify();
-    this.scheduleCrowd(postId, text, comment.id, 6);
+    void this.reactToPost(postId, text, comment.id, 6);
   }
 
   async createPost(text: string, type: PostType) {
@@ -517,7 +496,7 @@ export class LocalBackend implements Backend {
     this.db.posts.unshift(post);
     this.save();
     this.notify();
-    this.scheduleCrowd(post.id, text, null, 4);
+    void this.reactToPost(post.id, text, null, 4);
   }
 
   async sendDM(to: string, text: string) {
@@ -537,46 +516,79 @@ export class LocalBackend implements Backend {
     }
 
     this.db.dms.push({ id: uid(), from: me, to, text: text.slice(0, 400), createdAt: Date.now(), ai: false });
-
-    const warm = WARM.test(text);
-    if (to === '@john_webber') {
-      this.db.morale = clamp(this.db.morale + (warm ? 5 : -1), 0, 100);
-    }
-    if (this.db.targets[to] && (warm || signal(text) > 0)) this.softenTarget(to);
-
     this.save();
     this.notify();
 
-    window.setTimeout(() => {
-      let reply: string;
-      if (to === '@john_webber') reply = warm ? pick(JOHN_WARM) : pick(JOHN);
-      else if (to === '@noah_vance') reply = pick(NOAH);
-      else reply = pick(DM_REPLIES);
+    const history = this.db.dms
+      .filter((m) => (m.from === me && m.to === to) || (m.from === to && m.to === me))
+      .slice(-9, -1)
+      .map((m) => ({ from: m.from, text: m.text }));
+
+    try {
+      const result = await this.ai.react({
+        kind: 'dm',
+        author: me,
+        to,
+        text,
+        energy: this.db.energy,
+        history,
+      });
+
+      if (result.flagged) {
+        this.db.dms = this.db.dms.filter((m) => !(m.from === me && m.ai === false && m.text === text.slice(0, 400)));
+        this.recordBlocked({
+          author: me,
+          text,
+          kind: 'dm',
+          context: `dm to ${to}`,
+          reason: result.reason || 'Flagged by AI moderation.',
+          source: 'ai',
+        });
+        return;
+      }
+
+      const delta = clamp(result.crowd_energy - this.db.energy, -3, 3);
+      if (delta !== 0) this.bump(delta, result.reason);
+
+      const reply = result.noah_reply || result.crowd_replies[0]?.text || 'hmm';
+      this.ensurePerson(to);
       this.db.dms.push({ id: uid(), from: to, to: me, text: reply, createdAt: Date.now(), ai: true });
+
+      if (to === '@john_webber') {
+        const shift = WARM.test(text) ? 5 : result.flagged ? -4 : delta < 0 ? -2 : 0;
+        if (shift) this.db.morale = clamp(this.db.morale + shift, 0, 100);
+      }
+      if (this.db.targets[to] && (WARM.test(text) || SUPPORTIVE.test(text))) this.softenTarget(to);
+
       this.save();
       this.notify();
-    }, 1200 + Math.random() * 1000);
+    } catch {
+      this.notify();
+    }
   }
 
   async refreshFeed() {
-    const chosen = [...FEED_EXTRA].sort(() => Math.random() - 0.5).slice(0, 3);
-    chosen.forEach((p, index) => {
-      this.ensurePerson(p.username);
-      this.db.posts.unshift({
-        id: uid(),
-        author: p.username,
-        text: p.caption,
-        type: p.type as PostType,
-        likes: p.likes,
-        likedBy: [],
-        // Filler sits below the main storyline, never on top of it.
-        createdAt: Date.now() - (145 + index * 47 + Math.floor(Math.random() * 95)) * 60_000,
-        art: ART[p.type] ?? ART.photo,
-        ai: true,
+    try {
+      const posts = await this.ai.feed();
+      posts.forEach((p, index) => {
+        this.ensurePerson(p.username);
+        this.db.posts.unshift({
+          id: uid(),
+          author: p.username,
+          text: p.caption,
+          type: p.type,
+          likes: p.likes,
+          likedBy: [],
+          createdAt: Date.now() - (145 + index * 47 + Math.floor(Math.random() * 95)) * 60_000,
+          art: ART[p.type] ?? ART.photo,
+          ai: true,
+        });
       });
-    });
-    this.save();
-    this.notify();
+      this.save();
+      this.notify();
+    } catch {
+      this.notify();
+    }
   }
 
   async profile(username: string): Promise<ProfileData> {
@@ -592,10 +604,8 @@ export class LocalBackend implements Backend {
 
   subscribe(onChange: () => void): () => void {
     this.listeners.add(onChange);
-    const interval = window.setInterval(onChange, 5000);
     return () => {
       this.listeners.delete(onChange);
-      window.clearInterval(interval);
     };
   }
 
@@ -612,15 +622,14 @@ export class LocalBackend implements Backend {
       energyHistory: this.db.energyHistory.slice(-80),
       lastReason: this.db.lastReason,
       morale: this.db.morale,
-      ai: { enabled: false, model: 'offline demo', ok: null, error: null, calls: 0, fallbacks: 0 },
-      blocked: this.db.blocked,
-      targets: Object.entries(this.db.targets).map(([handle, target]) => ({
-        handle,
-        name: this.db.people[handle]
-          ? `${this.db.people[handle].first} ${this.db.people[handle].last}`.trim()
-          : handle,
-        ...target,
-      })),
+      ai: {
+        enabled: true,
+        model: this.ai.label,
+        ok: this.ai.lastOk,
+        error: this.ai.lastError,
+        calls: this.ai.calls,
+        fallbacks: 0,
+      },
       students: Object.values(this.db.people)
         .filter((p) => p.kind === 'student')
         .sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
@@ -629,20 +638,21 @@ export class LocalBackend implements Backend {
       posts: this.db.posts,
       comments: this.db.comments,
       dms: this.db.dms,
-      flags: [
-        ...this.db.comments
-          .filter((c) => c.flagged)
-          .map((c) => ({ id: c.id, kind: 'comment' as const, author: c.author, text: c.text, context: 'comment', createdAt: c.createdAt })),
-        ...this.db.dms
-          .filter((d) => d.flagged)
-          .map((d) => ({ id: d.id, kind: 'dm' as const, author: d.from, text: d.text, context: `dm to ${d.to}`, createdAt: d.createdAt })),
-      ],
+      flags: [],
+      blocked: this.db.blocked,
+      targets: Object.entries(this.db.targets).map(([handle, target]) => ({
+        handle,
+        name: this.db.people[handle]
+          ? `${this.db.people[handle].first} ${this.db.people[handle].last}`.trim()
+          : handle,
+        ...target,
+      })),
       stats: {
         students: Object.values(this.db.people).filter((p) => p.kind === 'student').length,
         posts: this.db.posts.length,
         comments: this.db.comments.length,
         dms: this.db.dms.length,
-        flagged: this.db.comments.filter((c) => c.flagged).length + this.db.dms.filter((d) => d.flagged).length,
+        flagged: 0,
         blocked: this.db.blocked.length,
       },
     };
@@ -661,8 +671,10 @@ export class LocalBackend implements Backend {
       fresh.role = this.db.role;
       this.db = fresh;
     } else {
-      this.db.comments = this.db.comments.filter((c) => c.ai && !c.flagged);
+      this.db.comments = this.db.comments.filter((c) => !c.ai);
       this.db.dms = [];
+      this.db.targets = {};
+      this.db.blocked = [];
       this.bump(22 - this.db.energy, 'Session reset.');
     }
     this.save();

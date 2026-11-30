@@ -1,9 +1,11 @@
-import { LocalBackend } from './local';
+import { createDirectProvider } from './direct-ai';
 import { RemoteBackend } from './remote';
+import { SoloBackend } from './solo';
 import type { Backend } from './types';
 
 const API_KEY = 'orbit.api';
 const MODE_KEY = 'orbit.mode';
+const DEEPSEEK_KEY = 'orbit.key';
 
 /** Build-time default, e.g. VITE_API_URL=https://orbit-api.onrender.com */
 const ENV_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
@@ -21,6 +23,14 @@ export function getSavedServer(): string {
 /** A server typed in by the teacher wins; otherwise the deployed default. */
 export function getServerUrl(): string {
   return getSavedServer() || ENV_URL;
+}
+
+export function getSavedKey(): string {
+  try {
+    return localStorage.getItem(DEEPSEEK_KEY) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 export function getMode(): 'server' | 'local' | 'auto' {
@@ -59,36 +69,40 @@ async function reachable(base: string): Promise<boolean> {
 }
 
 /**
- * Which backend are we talking to?
- *  1. An explicit class-server URL (teacher connected one) — always honoured.
- *  2. An explicit choice of offline demo.
- *  3. Otherwise auto-detect: same origin /api → server, else offline demo.
+ * Choose a backend:
+ *  1. An explicit class-server URL (or the deployed default) — shared room.
+ *  2. Same-origin API — shared room.
+ *  3. The teacher's own DeepSeek key on this device — real AI, single device.
+ *  4. Nothing → the connect screen. There is no scripted fallback any more.
  */
-export async function getBackend(force = false): Promise<Backend> {
+export async function getBackend(force = false): Promise<Backend | null> {
   if (cached && !force) return cached;
 
-  // 1. An explicit "offline demo" choice wins over everything.
-  if (getMode() === 'local') {
-    cached = new LocalBackend();
+  if (getMode() !== 'local') {
+    const server = getServerUrl();
+    if (server) {
+      cached = new RemoteBackend(server);
+      return cached;
+    }
+    if (await reachable(window.location.origin)) {
+      cached = new RemoteBackend('');
+      try {
+        localStorage.setItem(MODE_KEY, 'server');
+      } catch {
+        /* ignore */
+      }
+      return cached;
+    }
+  }
+
+  const key = getSavedKey();
+  if (key) {
+    cached = new SoloBackend(createDirectProvider(key));
     return cached;
   }
 
-  // 2. Teacher-entered server, or the build-time default.
-  const server = getServerUrl();
-  if (server) {
-    cached = new RemoteBackend(server);
-    return cached;
-  }
-
-  // 3. Auto-detect: same origin /api → server, else offline demo.
-  const ok = await reachable(window.location.origin);
-  cached = ok ? new RemoteBackend('') : new LocalBackend();
-  try {
-    localStorage.setItem(MODE_KEY, cached.mode);
-  } catch {
-    /* ignore */
-  }
-  return cached;
+  cached = null;
+  return null;
 }
 
 export async function connectServer(input: string): Promise<Backend> {
@@ -98,20 +112,25 @@ export async function connectServer(input: string): Promise<Backend> {
   if (!ok) throw new Error("Couldn't reach that server. Check the address and that the API is running.");
   localStorage.setItem(API_KEY, url);
   localStorage.setItem(MODE_KEY, 'server');
-  return getBackend(true);
-}
-
-export function useOfflineDemo(): Backend {
-  localStorage.removeItem(API_KEY);
-  localStorage.setItem(MODE_KEY, 'local');
-  cached = null;
-  const backend = new LocalBackend();
-  cached = backend;
+  const backend = await getBackend(true);
+  if (!backend) throw new Error('Could not connect.');
   return backend;
 }
 
-export function useAutoDetect() {
+/** Solo mode: real DeepSeek calls from this browser with the teacher's key. */
+export function connectSoloKey(key: string): Backend {
+  const trimmed = key.trim();
+  if (!/^sk-[a-zA-Z0-9]{20,}$/.test(trimmed)) {
+    throw new Error('That does not look like a DeepSeek key (it starts with sk-).');
+  }
+  localStorage.setItem(DEEPSEEK_KEY, trimmed);
+  localStorage.setItem(MODE_KEY, 'local');
   localStorage.removeItem(API_KEY);
+  return (cached = new SoloBackend(createDirectProvider(trimmed)));
+}
+
+export function forgetSoloKey() {
+  localStorage.removeItem(DEEPSEEK_KEY);
   localStorage.removeItem(MODE_KEY);
   cached = null;
 }

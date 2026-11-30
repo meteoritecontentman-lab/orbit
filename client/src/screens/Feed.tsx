@@ -164,13 +164,13 @@ export function Feed() {
           ))}
           <span className="ml-auto flex items-center gap-1.5 pr-4 text-[10.5px] font-medium text-[#4f4f5f]">
             <Sparkles className="h-3 w-3" />
-            {snap!.server.mode === 'local'
-              ? 'demo'
-              : snap!.server.ok === false
-                ? 'scripted'
+            {snap!.server.ok === false
+              ? 'error'
+              : snap!.server.mode === 'local'
+                ? 'solo'
                 : snap!.server.ai
                   ? 'live'
-                  : 'scripted'}
+                  : 'ai off'}
           </span>
         </div>
       </div>

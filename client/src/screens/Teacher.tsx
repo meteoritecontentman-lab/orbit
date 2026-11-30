@@ -390,6 +390,12 @@ export function Teacher() {
               <p className="mt-2 text-[10.5px] leading-relaxed text-[#5f5f70]">
                 Students open this link, enter their real name, and join the same room.
               </p>
+              {snap?.server.mode === 'local' && (
+                <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-200/90">
+                  Solo mode: this browser has its own room. Other devices won't see it — connect a class
+                  server to share this link.
+                </p>
+              )}
 
               <div className="mt-3 flex flex-col gap-2 border-t border-white/[0.05] pt-3">
                 <button

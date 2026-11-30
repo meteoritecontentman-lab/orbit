@@ -85,10 +85,13 @@ export function aiState(server: ServerInfo): {
   detail: string;
 } {
   if (server.mode === 'local') {
+    if (server.ok === false) {
+      return { label: 'solo error', tone: 'rose', detail: server.error || 'The last DeepSeek call failed.' };
+    }
     return {
-      label: 'demo',
-      tone: 'amber',
-      detail: 'Offline demo — replies are pre-written, not AI.',
+      label: 'solo',
+      tone: 'emerald',
+      detail: 'Real DeepSeek calls from this browser (single device).',
     };
   }
   if (!server.ai) {

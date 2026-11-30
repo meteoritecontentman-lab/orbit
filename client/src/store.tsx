@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { connectServer, getBackend, getMode, getServerUrl, useOfflineDemo } from './lib/api';
+import { connectServer, connectSoloKey, getBackend, getMode, getServerUrl } from './lib/api';
 import { isBlocked } from './lib/blocked';
 import { toMessage } from './lib/errors';
 import type { Backend, PostType, ProfileData, Snapshot, TeacherData } from './lib/types';
@@ -26,7 +26,7 @@ interface StoreValue {
   resetSession: (scope: 'activity' | 'all') => Promise<void>;
   clearFlag: (id: string, kind: 'comment' | 'dm') => Promise<void>;
   connect: (url: string) => Promise<void>;
-  goOffline: () => Promise<void>;
+  connectKey: (key: string) => Promise<void>;
   config: { url: string; mode: 'server' | 'local' | 'auto' };
 }
 
@@ -60,9 +60,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!alive) return;
         backendRef.current = b;
         setBackend(b);
-        const next = await b.state();
-        if (!alive) return;
-        setSnap(next);
+        if (b) {
+          const next = await b.state();
+          if (!alive) return;
+          setSnap(next);
+        }
       } catch (err) {
         if (alive) setError(toMessage(err));
       } finally {
@@ -151,12 +153,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const goOffline = useCallback(async () => {
-    const next = useOfflineDemo();
+  const connectKey = useCallback(async (key: string) => {
+    const next = connectSoloKey(key);
     backendRef.current = next;
     setBackend(next);
     setSnap(await next.state());
     setTeacherData(null);
+    setError(null);
   }, []);
 
   const like = useCallback((id: string) => run((b) => b.like(id)), [run]);
@@ -276,7 +279,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     resetSession,
     clearFlag,
     connect,
-    goOffline,
+    connectKey,
     config: { url: getServerUrl(), mode: getMode() },
   };
 

@@ -51,7 +51,7 @@ const NAV = [
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { snap, error, dismissError, logout, createPost, goOffline, config } = useStore();
+  const { snap, error, dismissError, logout, createPost } = useStore();
   const [composeOpen, setComposeOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -172,10 +172,10 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="font-display text-[19px] font-bold tracking-tight">orbit</span>
               {snap!.server.mode === 'local' && (
                 <span
-                  className="rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300"
-                  title="Offline demo: replies are pre-written, not AI"
+                  className="rounded-md border border-orbit/30 bg-orbit/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-orbit-soft"
+                  title="Solo mode: real DeepSeek calls from this browser (not shared across devices)"
                 >
-                  demo
+                  solo
                 </span>
               )}
             </Link>
@@ -191,18 +191,6 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="mx-3 mt-3 flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.08] p-3 text-[12.5px] text-rose-200 md:mx-5">
               <span className="mt-0.5">⚠</span>
               <p className="flex-1 leading-snug">{error}</p>
-              {config.mode === 'server' && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await goOffline();
-                    navigate('/');
-                  }}
-                  className="shrink-0 rounded-lg border border-rose-400/30 px-2 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/10"
-                >
-                  Use demo
-                </button>
-              )}
               <button type="button" onClick={dismissError} className="shrink-0 rounded-lg p-1 hover:bg-white/5" aria-label="Dismiss">
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -266,13 +254,15 @@ export function Shell({ children }: { children: ReactNode }) {
                 aiState(snap!.server).tone === 'emerald' && 'text-[#4f4f5f]',
               )}
             >
-              {aiState(snap!.server).tone === 'emerald'
-                ? `live · ${snap!.server.model}`
-                : aiState(snap!.server).tone === 'rose'
-                  ? 'ai error — scripted replies'
-                  : aiState(snap!.server).label === 'demo'
-                    ? 'offline demo — scripted replies'
-                    : 'ai off — scripted replies'}
+              {snap!.server.mode === 'local'
+                ? aiState(snap!.server).tone === 'rose'
+                  ? 'solo — deepseek error'
+                  : `solo · ${snap!.server.model}`
+                : aiState(snap!.server).tone === 'emerald'
+                  ? `live · ${snap!.server.model}`
+                  : aiState(snap!.server).tone === 'rose'
+                    ? 'ai error — check the server'
+                    : 'ai off — set the server key'}
             </span>
           </div>
         </aside>

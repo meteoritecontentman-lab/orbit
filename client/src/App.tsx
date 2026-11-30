@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { useStore } from './store';
 import { Shell, OrbitMark } from './components/Shell';
 import { Join } from './screens/Join';
+import { Connect } from './screens/Connect';
 import { Feed } from './screens/Feed';
 import { PostDetail } from './screens/PostDetail';
 import { Messages } from './screens/Messages';
@@ -33,8 +34,9 @@ function StudentLayout() {
 }
 
 export default function App() {
-  const { booting } = useStore();
+  const { booting, backend } = useStore();
   if (booting) return <BootSplash />;
+  if (!backend) return <Connect />;
 
   return (
     <Routes>
