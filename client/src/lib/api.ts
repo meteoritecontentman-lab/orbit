@@ -72,9 +72,12 @@ async function reachable(base: string): Promise<boolean> {
  * Choose a backend:
  *  1. An explicit class-server URL (or the deployed default) — shared room.
  *  2. Same-origin API — shared room.
- *  3. The teacher's own DeepSeek key on this device — real AI, single device.
- *  4. Nothing → the connect screen. There is no scripted fallback any more.
+ *  3. A class server running on this computer (https Pages → localhost is allowed).
+ *  4. The teacher's own DeepSeek key on this device — real AI, single device.
+ *  5. Nothing → the connect screen. There is no scripted fallback any more.
  */
+const LOCAL_CANDIDATES = ['http://localhost:8790', 'http://127.0.0.1:8790'];
+
 export async function getBackend(force = false): Promise<Backend | null> {
   if (cached && !force) return cached;
 
@@ -92,6 +95,16 @@ export async function getBackend(force = false): Promise<Backend | null> {
         /* ignore */
       }
       return cached;
+    }
+    // Open the public link on the teacher's laptop with `npm start` running:
+    // it just works, key stays on the server.
+    if (window.location.protocol === 'https:') {
+      for (const candidate of LOCAL_CANDIDATES) {
+        if (await reachable(candidate)) {
+          cached = new RemoteBackend(candidate);
+          return cached;
+        }
+      }
     }
   }
 
@@ -133,6 +146,41 @@ export function forgetSoloKey() {
   localStorage.removeItem(DEEPSEEK_KEY);
   localStorage.removeItem(MODE_KEY);
   cached = null;
+}
+
+/**
+ * Optional convenience: a link like
+ *   https://…/#/?k=sk-...
+ * stores the key in this browser and removes it from the address bar.
+ * The key lives in the URL fragment, so it is never sent to the hosting
+ * server — but it will be in browser history, so only use it on your own
+ * machine and don't forward that exact link.
+ */
+export function consumeKeyFromUrl() {
+  try {
+    const hash = window.location.hash;
+    const q = hash.indexOf('?');
+    if (q < 0) return;
+    const params = new URLSearchParams(hash.slice(q + 1));
+    const key = params.get('k');
+    if (!key || !/^sk-[a-zA-Z0-9]{20,}$/.test(key.trim())) return;
+
+    localStorage.setItem(DEEPSEEK_KEY, key.trim());
+    localStorage.setItem(MODE_KEY, 'local');
+    localStorage.removeItem(API_KEY);
+    cached = null;
+
+    params.delete('k');
+    const rest = params.toString();
+    const cleanHash = hash.slice(0, q) + (rest ? `?${rest}` : '');
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}${cleanHash}`,
+    );
+  } catch {
+    /* ignore malformed links */
+  }
 }
 
 export function resetBackendCache() {

@@ -10,7 +10,8 @@
     "dev:web": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start",
-    "test:ai": "npm --prefix server run test:ai"
+    "test:ai": "npm --prefix server run test:ai",
+    "class": "npm run build && npm start"
   },
   "devDependencies": {
     "concurrently": "^9.0.1"
