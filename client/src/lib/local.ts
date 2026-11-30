@@ -192,7 +192,13 @@ export class LocalBackend implements Backend {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.posts)) return parsed;
+        if (parsed && Array.isArray(parsed.posts)) {
+          // Older demo saves predate these fields.
+          parsed.targets ??= {};
+          parsed.blocked ??= [];
+          if (typeof parsed.morale !== 'number') parsed.morale = 34;
+          return parsed;
+        }
       }
     } catch {
       /* fall through */
