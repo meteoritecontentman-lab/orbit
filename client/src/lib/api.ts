@@ -72,12 +72,9 @@ async function reachable(base: string): Promise<boolean> {
  * Choose a backend:
  *  1. An explicit class-server URL (or the deployed default) — shared room.
  *  2. Same-origin API — shared room.
- *  3. A class server running on this computer (https Pages → localhost is allowed).
- *  4. The teacher's own DeepSeek key on this device — real AI, single device.
- *  5. Nothing → the connect screen. There is no scripted fallback any more.
+ *  3. The teacher's own DeepSeek key on this device — real AI, single device.
+ *  4. Nothing → the connect screen. There is no scripted fallback any more.
  */
-const LOCAL_CANDIDATES = ['http://localhost:8790', 'http://127.0.0.1:8790'];
-
 export async function getBackend(force = false): Promise<Backend | null> {
   if (cached && !force) return cached;
 
@@ -95,16 +92,6 @@ export async function getBackend(force = false): Promise<Backend | null> {
         /* ignore */
       }
       return cached;
-    }
-    // Open the public link on the teacher's laptop with `npm start` running:
-    // it just works, key stays on the server.
-    if (window.location.protocol === 'https:') {
-      for (const candidate of LOCAL_CANDIDATES) {
-        if (await reachable(candidate)) {
-          cached = new RemoteBackend(candidate);
-          return cached;
-        }
-      }
     }
   }
 

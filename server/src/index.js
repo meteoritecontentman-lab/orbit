@@ -29,6 +29,14 @@ const uid = () => crypto.randomUUID();
 
 const app = express();
 app.set('trust proxy', true);
+// Allow a public HTTPS page (GitHub Pages) to reach a class server running on
+// this computer — Chrome's Private Network Access preflight needs this header.
+app.use((req, res, next) => {
+  if (req.headers['access-control-request-private-network'] === 'true') {
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  }
+  next();
+});
 app.use(cors({ origin: process.env.ALLOWED_ORIGIN || '*' }));
 app.use(express.json({ limit: '48kb' }));
 
