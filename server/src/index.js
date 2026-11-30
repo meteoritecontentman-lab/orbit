@@ -366,7 +366,7 @@ function similarCount(author, text, excludeId) {
  */
 function energyTargetFor(signal, repeat, aiTarget, current) {
   if (signal > 0) {
-    const gain = repeat <= 1 ? 5 : repeat === 2 ? 4 : repeat === 3 ? 3 : 2;
+    const gain = repeat <= 1 ? 6 : repeat === 2 ? 5 : repeat === 3 ? 4 : 3;
     return Math.max(aiTarget, current + gain);
   }
   if (signal < 0) return Math.min(aiTarget, current - 2);

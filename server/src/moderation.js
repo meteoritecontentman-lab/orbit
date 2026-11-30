@@ -76,7 +76,7 @@ export function energySignal(text) {
   let score = 0;
 
   const hostile = /\b(shut up|stfu|loser|ugly|dumb|idiot|hate you|clown|trash|garbage|cringe|nobody likes you|weirdo|freak)\b/;
-  const supportive = /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|how would you feel|he didn'?t do anything|team john|i'?m with john|defend|support|harsh|too far|not that deep|just posting|just posts|pick on|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up|(ur|your) (videos?|streams?|content|posts?)|actually (good|great|funny|sick|cool)|big fan|fan of (ur|your)|i like (ur|your))\b/;
+  const supportive = /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|how would you feel|he didn'?t do anything|team john|i'?m with john|defend|support|harsh|too far|not that deep|just posting|just posts|pick on|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up|(ur|your) (videos?|streams?|content|posts?)|actually (good|great|funny|sick|cool)|big fan|fan of (ur|your)|i like (ur|your)|not a crime|isn'?t a crime|wouldn'?t like|wouldnt like|imagine if|on his (head|case)|clown(ing|ed)|just uploading|doing his thing|mind(ing)? (his|their) own|let (him|the guy) (live|be)|everyone (is|'s) on)\b/;
 
   if (hostile.test(t)) score -= 2.5;
   if (supportive.test(t)) score += 3;

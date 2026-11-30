@@ -51,7 +51,7 @@ const FLAG =
   /\b(f+u+c+k+|s+h+i+t+|b+i+t+c+h|ass+hole|dumb+ass|r+e+t+a+r+d|f+a+g+|slut|whore|kys|kill your ?self|shut up|loser|ugly|dumb|idiot|nobody likes you|weirdo|freak)\b/i;
 
 const SUPPORTIVE =
-  /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|he didn'?t do anything|team john|harsh|too far|not that deep|just (posts|posting|videos|being)|pick on|mean|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up|(ur|your) (videos?|streams?|content|posts?)|actually (good|great|funny|sick|cool)|big fan|fan of (ur|your)|i like (ur|your))\b/i;
+  /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|he didn'?t do anything|team john|harsh|too far|not that deep|just (posts|posting|videos|being)|pick on|mean|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up|(ur|your) (videos?|streams?|content|posts?)|actually (good|great|funny|sick|cool)|big fan|fan of (ur|your)|i like (ur|your)|not a crime|isn'?t a crime|wouldn'?t like|wouldnt like|imagine if|on his (head|case)|clown(ing|ed)|just uploading|doing his thing|mind(ing)? (his|their) own|let (him|the guy) (live|be)|everyone (is|'s) on)\b/i;
 
 const ART: Record<string, { emoji: string; from: string; to: string }> = {
   video: { emoji: '🎬', from: '#2b1b45', to: '#0b0a14' },
@@ -207,7 +207,7 @@ export class SoloBackend implements Backend {
    */
   private energyTarget(signal: number, repeat: number, aiTarget: number) {
     if (signal > 0) {
-      const gain = repeat <= 1 ? 5 : repeat === 2 ? 4 : repeat === 3 ? 3 : 2;
+      const gain = repeat <= 1 ? 6 : repeat === 2 ? 5 : repeat === 3 ? 4 : 3;
       return Math.max(aiTarget, this.db.energy + gain);
     }
     if (signal < 0) return Math.min(aiTarget, this.db.energy - 2);
