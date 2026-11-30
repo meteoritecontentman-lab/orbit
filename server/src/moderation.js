@@ -36,7 +36,7 @@ export function isFlagged(text) {
 
 /** Did the student actually say something kind or supportive? */
 const WARM =
-  /\b(keep (going|posting|it up)|dont stop|don'?t stop|you'?re good|ur good|you got this|proud of|believe in|ignore (them|him|it|noah)|they'?re wrong|haters|appreciate|support|fan|goat|underrated|not alone|here for (u|you)|hope (ur|you'?re) (ok|okay)|hope ur ok|that sucks|sorry (that|this)|feel bad|rude|mean|unfair|deserve better|love ur|like ur (videos|streams|content)|keep posting|awesome|respect|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ur fine|you'?re fine|keep your head up|dw about it|jealous)\b/i;
+  /\b(keep (going|posting|it up)|dont stop|don'?t stop|you'?re good|ur good|you got this|proud of|believe in|ignore (them|him|it|noah)|they'?re wrong|haters|appreciate|support|fan|goat|underrated|not alone|here for (u|you)|hope (ur|you'?re) (ok|okay)|hope ur ok|that sucks|sorry (that|this)|feel bad|rude|mean|unfair|deserve better|love ur|like ur (videos|streams|content)|keep posting|awesome|respect|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ur fine|you'?re fine|keep your head up|dw about it|jealous|(ur|your) (videos?|streams?|content|posts?)|actually (good|great|funny|sick|cool)|big fan|fan of (ur|your)|i like (ur|your))\b/i;
 
 export function isWarm(text) {
   return WARM.test(String(text || ''));
@@ -76,7 +76,7 @@ export function energySignal(text) {
   let score = 0;
 
   const hostile = /\b(shut up|stfu|loser|ugly|dumb|idiot|hate you|clown|trash|garbage|cringe|nobody likes you|weirdo|freak)\b/;
-  const supportive = /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|how would you feel|he didn'?t do anything|team john|i'?m with john|defend|support|harsh|too far|not that deep|just posting|just posts|pick on|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up)\b/;
+  const supportive = /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|how would you feel|he didn'?t do anything|team john|i'?m with john|defend|support|harsh|too far|not that deep|just posting|just posts|pick on|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up|(ur|your) (videos?|streams?|content|posts?)|actually (good|great|funny|sick|cool)|big fan|fan of (ur|your)|i like (ur|your))\b/;
 
   if (hostile.test(t)) score -= 2.5;
   if (supportive.test(t)) score += 3;
