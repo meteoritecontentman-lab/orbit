@@ -15,6 +15,7 @@ import {
   Radio,
   RefreshCw,
   Shield,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useStore } from '../store';
@@ -36,6 +37,7 @@ export function Teacher() {
     setEnergy,
     resetSession,
     clearFlag,
+    deleteEntry,
     refresh,
   } = useStore();
   const navigate = useNavigate();
@@ -184,6 +186,14 @@ export function Teacher() {
 
   const phase = phaseFor(teacherData.energy);
   const shareUrl = `${window.location.origin}${window.location.pathname}`;
+
+  function confirmDelete(kind: 'comment' | 'dm' | 'post' | 'blocked', id: string, label: string) {
+    const extra =
+      kind === 'comment' ? ' and every reply under it' : kind === 'post' ? ' and its whole thread' : '';
+    if (window.confirm(`Permanently delete this ${label}${extra}? This cannot be undone.`)) {
+      void deleteEntry(kind, id);
+    }
+  }
 
   async function copyLink() {
     try {
@@ -486,6 +496,15 @@ export function Teacher() {
                         <span className="ml-auto shrink-0 text-[10px] tabular-nums text-[#4f4f5f]">
                           {timeAgo(a.at)}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => confirmDelete(a.kind, a.id, a.kind)}
+                          className="shrink-0 rounded p-1 text-[#4f4f5f] transition hover:bg-rose-500/10 hover:text-rose-300"
+                          title="Delete permanently"
+                          aria-label="Delete permanently"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-[#b6b6c6]">
                         {a.text}
@@ -574,6 +593,15 @@ export function Teacher() {
                           <span className="ml-auto shrink-0 text-[10px] tabular-nums text-[#4f4f5f]">
                             {clockTime(d.createdAt)}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => confirmDelete('dm', d.id, 'message')}
+                            className="shrink-0 rounded p-1 text-[#4f4f5f] transition hover:bg-rose-500/10 hover:text-rose-300"
+                            title="Delete permanently"
+                            aria-label="Delete permanently"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                         <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-snug text-[#b6b6c6]">
                           {d.text}
@@ -620,6 +648,14 @@ export function Teacher() {
                         {b.source === 'ai' ? 'deepseek' : 'rules'}
                       </span>
                       <p className="text-[11px] leading-snug text-rose-200/70">{b.reason}</p>
+                      <button
+                        type="button"
+                        onClick={() => confirmDelete('blocked', b.id, 'log entry')}
+                        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.1] px-2 py-1 text-[10.5px] font-semibold text-[#c9c9d6] transition hover:bg-rose-500/10 hover:text-rose-200"
+                        title="Delete permanently"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
                     </div>
                   </div>
                 ))}

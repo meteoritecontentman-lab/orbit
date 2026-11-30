@@ -171,4 +171,8 @@ export class RemoteBackend implements Backend {
   async clearFlag(id: string, kind: 'comment' | 'dm') {
     await this.request('/api/teacher/unflag', { method: 'POST', body: JSON.stringify({ id, kind }) });
   }
+
+  async deleteEntry(kind: 'comment' | 'dm' | 'post' | 'blocked', id: string) {
+    await this.request('/api/teacher/delete', { method: 'POST', body: JSON.stringify({ kind, id }) });
+  }
 }

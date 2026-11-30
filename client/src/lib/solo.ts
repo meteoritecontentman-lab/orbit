@@ -178,6 +178,42 @@ export class SoloBackend implements Backend {
     this.db.lastReason = reason;
   }
 
+  private wordsOf(text: string) {
+    return new Set(
+      String(text || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length > 3),
+    );
+  }
+
+  /** How many times has this student already made this same point? */
+  private similarCount(handle: string, text: string) {
+    const target = this.wordsOf(text);
+    if (target.size < 3) return 1;
+    const recent = this.db.comments.filter((c) => c.author === handle && !c.ai).slice(-8);
+    let count = 0;
+    for (const c of recent) {
+      const other = this.wordsOf(c.text);
+      if ([...target].filter((w) => other.has(w)).length / Math.max(target.size, 1) >= 0.4) count += 1;
+    }
+    return count + 1;
+  }
+
+  /**
+   * Fair points always move the meter, but repeated ones land less.
+   * Mirrors the server so solo mode plays the same.
+   */
+  private energyTarget(signal: number, repeat: number, aiTarget: number) {
+    if (signal > 0) {
+      const gain = repeat <= 1 ? 5 : repeat === 2 ? 4 : repeat === 3 ? 3 : 2;
+      return Math.max(aiTarget, this.db.energy + gain);
+    }
+    if (signal < 0) return Math.min(aiTarget, this.db.energy - 2);
+    return aiTarget;
+  }
+
   private ensurePerson(handle: string) {
     if (this.db.people[handle]) return;
     const words = handle.replace(/^@/, '').replace(/[._\d]+/g, ' ').trim().split(/\s+/);
@@ -223,8 +259,12 @@ export class SoloBackend implements Backend {
 
   private async maybeTurnOn(handle: string, text: string) {
     if (!SUPPORTIVE.test(text)) return;
-    if (this.db.energy >= 55) return;
+    if (this.db.energy >= 50) return;
     if (Object.keys(this.db.targets).length > 0) return;
+    const priorFair = this.db.comments.filter(
+      (c) => c.author === handle && !c.ai && SUPPORTIVE.test(c.text),
+    ).length;
+    if (priorFair < 2) return;
     if (Math.random() > 0.5) return;
 
     const person = this.db.people[handle];
@@ -246,7 +286,7 @@ export class SoloBackend implements Backend {
       (post as Post & { callout?: string }).callout = handle;
       this.db.posts.unshift(post);
       this.db.targets[handle] = { since: Date.now(), heat: 3, postId: post.id, defenders: 0 };
-      this.bump(-4, `Noah turned on ${person.first} for backing John.`);
+      this.bump(-2, `Noah turned on ${person.first} for backing John.`);
       this.save();
       this.notify();
     } catch {
@@ -267,6 +307,9 @@ export class SoloBackend implements Backend {
       .slice(-6)
       .map((c) => `${c.author}: "${c.text}"`);
 
+    const signal = SUPPORTIVE.test(text) ? 2 : FLAG.test(text) ? -2 : 0;
+    const repeat = this.similarCount(me, text);
+
     const input: ReactionInput = {
       kind: parentId ? 'comment' : 'post',
       author: me,
@@ -275,6 +318,8 @@ export class SoloBackend implements Backend {
       post: { author: post.author, text: post.text },
       parent: parent ? { author: parent.author, text: parent.text } : null,
       recent,
+      signal,
+      repeat,
       note: this.db.targets[me]
         ? `${me} is the crowd's current target — Noah turned on them for defending John.`
         : undefined,
@@ -297,7 +342,11 @@ export class SoloBackend implements Backend {
         return;
       }
 
-      const delta = clamp(result.crowd_energy - this.db.energy, -maxDelta, maxDelta);
+      const delta = clamp(
+        this.energyTarget(signal, repeat, result.crowd_energy) - this.db.energy,
+        -maxDelta,
+        maxDelta,
+      );
       this.bump(delta, result.reason);
 
       if (result.noah_reply) {
@@ -318,6 +367,7 @@ export class SoloBackend implements Backend {
       this.save();
       this.notify();
 
+      if (this.db.targets[me] && signal > 0) this.softenTarget(me);
       if (!parentId) await this.maybeTurnOn(me, text);
     } catch {
       this.notify(); // surfaces provider.lastError in the header/teacher console
@@ -688,6 +738,32 @@ export class SoloBackend implements Backend {
     } else {
       const d = this.db.dms.find((x) => x.id === id);
       if (d) d.flagged = false;
+    }
+    this.save();
+    this.notify();
+  }
+
+  async deleteEntry(kind: 'comment' | 'dm' | 'post' | 'blocked', id: string) {
+    if (kind === 'comment') {
+      const ids = new Set([id]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const c of this.db.comments) {
+          if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
+            ids.add(c.id);
+            grew = true;
+          }
+        }
+      }
+      this.db.comments = this.db.comments.filter((c) => !ids.has(c.id));
+    } else if (kind === 'dm') {
+      this.db.dms = this.db.dms.filter((m) => m.id !== id);
+    } else if (kind === 'post') {
+      this.db.posts = this.db.posts.filter((p) => p.id !== id);
+      this.db.comments = this.db.comments.filter((c) => c.postId !== id);
+    } else if (kind === 'blocked') {
+      this.db.blocked = this.db.blocked.filter((b) => b.id !== id);
     }
     this.save();
     this.notify();

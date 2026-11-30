@@ -178,8 +178,8 @@ async function chat(messages, opts = {}) {
     let out = await request(model, messages, { ...opts, maxTokens: budget });
 
     // deepseek-flash is a reasoning model: it can spend the whole budget
-    // thinking and return an empty answer. Give it room and try once more.
-    if (!out.content && (out.finish === 'length' || out.reasoningOnly) && budget < 2000) {
+    // thinking, or truncate the JSON mid-object. Give it room and retry.
+    if ((out.finish === 'length' || out.reasoningOnly) && budget < 2000) {
       budget = Math.min(2000, budget * 3);
       out = await request(model, messages, { ...opts, maxTokens: budget });
     }
@@ -211,6 +211,9 @@ async function chat(messages, opts = {}) {
 /* ────────────────────────── normalisation ────────────────────────── */
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+const REPEAT_MOCK =
+  /(defending again|said it again|say it again|repeat(ed|ing)?|copy ?pasted|broken record|we heard (u|you)|heard (u|you) the first time|said it twice|still typing essays|new fan)/i;
 
 function normHandle(value) {
   if (typeof value !== 'string') return null;
@@ -276,6 +279,21 @@ function contextBlock(input) {
   }
 
   lines.push('');
+  lines.push('How to react (important):');
+  lines.push('- React to what the student actually said, not how they said it. Never mock repetition, short messages, or typos.');
+  lines.push('- Never remark that they posted before, that they are "defending again", or that they wrote a lot.');
+  lines.push('- If their message is very short or casual, answer casually — do not analyse it.');
+  lines.push('- Do not reuse an angle that already appears in the recent comments. Vary who speaks and what they say.');
+  if (input.signal > 0) {
+    lines.push('- Their point is fair. At least one crowd reply should half-agree, and crowd_energy must go up.');
+  } else if (input.signal < 0) {
+    lines.push('- They are just piling on. crowd_energy must go down.');
+  }
+  if (input.repeat > 1) {
+    lines.push(`- They have made a similar point ${input.repeat} times, so it lands less than the first time — but don't mock them for it.`);
+  }
+  lines.push('- Write "reason" about the room\'s mood, never about the student\'s writing.');
+  lines.push('');
   lines.push('Return the JSON object only.');
   return lines.join('\n');
 }
@@ -287,7 +305,7 @@ export async function reactToMessage(input) {
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: contextBlock(input) },
     ],
-    { temperature: 0.95, maxTokens: 600 },
+    { temperature: 0.95, maxTokens: 800 },
   );
 
   const parsed = extractJson(reply);
@@ -307,11 +325,17 @@ export async function reactToMessage(input) {
 
   const energy = Number(parsed.crowd_energy);
   const flagged = Boolean(parsed.flagged) || isFlagged(input.text);
+  const repeat = Number(input.repeat) || 1;
+
+  // The model likes to riff on "you already said that". It's not funny and it
+  // punishes students for participating, so drop those lines on early attempts.
+  const scrubbed = repeat <= 2 ? replies.filter((r) => !REPEAT_MOCK.test(r.text)) : replies;
+  const rawNoah = normText(parsed.noah_reply);
 
   // Guardrail: a model that returns nonsense shouldn't break the meter.
   return {
-    noah_reply: isUnsafe(parsed.noah_reply) ? null : normText(parsed.noah_reply),
-    crowd_replies: replies,
+    noah_reply: isUnsafe(rawNoah) || (repeat <= 2 && rawNoah && REPEAT_MOCK.test(rawNoah)) ? null : rawNoah,
+    crowd_replies: scrubbed,
     crowd_energy: Number.isFinite(energy) ? clamp(Math.round(energy), 0, 100) : Math.round(input.energy),
     reason: normText(parsed.reason, 120) || 'The room reacted.',
     flagged,
@@ -329,7 +353,7 @@ export async function reactToMessage(input) {
           'Generate 3 random homepage posts for the feed now. Nothing about Noah or John. Mix gaming, school, sports, food and random thoughts. JSON only.',
       },
     ],
-    { temperature: 1, maxTokens: 700 },
+    { temperature: 1, maxTokens: 900 },
   );
 
   const parsed = extractJson(reply);
@@ -366,7 +390,7 @@ export async function generateCalloutPost({ first, handle }) {
 {"posts":[{"username":"@noah_vance","caption":"...","likes":120,"type":"photo"}]}`,
       },
     ],
-    { temperature: 1, maxTokens: 520 },
+    { temperature: 1, maxTokens: 700 },
   );
 
   const parsed = extractJson(reply);

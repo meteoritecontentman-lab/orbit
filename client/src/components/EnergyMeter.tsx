@@ -30,9 +30,9 @@ function useAnimatedNumber(target: number) {
 const GRADIENT = 'linear-gradient(90deg,#f43f5e 0%,#f59e0b 48%,#22c55e 100%)';
 
 export function phaseFor(energy: number) {
-  if (energy < 34)
+  if (energy < 35)
     return { label: 'With Noah', sub: 'the room is laughing', color: '#fb7185', short: 'with noah' };
-  if (energy < 67)
+  if (energy < 65)
     return { label: 'Split', sub: "people aren't sure", color: '#fbbf24', short: 'split' };
   return { label: 'With John', sub: 'the room turned', color: '#34d399', short: 'with john' };
 }

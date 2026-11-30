@@ -151,6 +151,8 @@ export interface TeacherData {
   stats: Stats;
 }
 
+export type DeleteKind = 'comment' | 'dm' | 'post' | 'blocked';
+
 export interface Backend {
   mode: 'server' | 'local';
   state(): Promise<Snapshot>;
@@ -168,4 +170,5 @@ export interface Backend {
   setEnergy(value: number): Promise<void>;
   reset(scope: 'activity' | 'all'): Promise<void>;
   clearFlag(id: string, kind: 'comment' | 'dm'): Promise<void>;
+  deleteEntry(kind: DeleteKind, id: string): Promise<void>;
 }

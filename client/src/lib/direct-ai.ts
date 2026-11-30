@@ -26,6 +26,10 @@ export interface ReactionInput {
   to?: string;
   history?: { from: string; text: string }[];
   note?: string;
+  /** >0 fair point, <0 piling on. */
+  signal?: number;
+  /** How many times they've made this point already (1 = first). */
+  repeat?: number;
 }
 
 export interface ReactionResult {
@@ -67,6 +71,9 @@ const FLAG =
   /\b(f+u+c+k+|s+h+i+t+|b+i+t+c+h|ass+hole|dumb+ass|r+e+t+a+r+d|f+a+g+|slut|whore|kys|kill your ?self|shut up|loser|ugly|dumb|idiot|nobody likes you|weirdo|freak)\b/i;
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+
+const REPEAT_MOCK =
+  /(defending again|said it again|say it again|repeat(ed|ing)?|copy ?pasted|broken record|we heard (u|you)|heard (u|you) the first time|said it twice|still typing essays|new fan)/i;
 
 function extractJson(raw: string | null): any {
   if (!raw) return null;
@@ -168,6 +175,22 @@ function contextBlock(input: ReactionInput): string {
   }
 
   lines.push('');
+  lines.push('How to react (important):');
+  lines.push('- React to what the student actually said, not how they said it. Never mock repetition, short messages, or typos.');
+  lines.push('- Never remark that they posted before, that they are "defending again", or that they wrote a lot.');
+  lines.push('- If their message is very short or casual, answer casually — do not analyse it.');
+  lines.push('- Do not reuse an angle that already appears in the recent comments. Vary who speaks and what they say.');
+  if ((input.signal ?? 0) > 0) {
+    lines.push('- Their point is fair. At least one crowd reply should half-agree, and crowd_energy must go up.');
+  } else if ((input.signal ?? 0) < 0) {
+    lines.push('- They are just piling on. crowd_energy must go down.');
+  }
+  if ((input.repeat ?? 1) > 1) {
+    lines.push(`- They have made a similar point ${input.repeat} times, so it lands less than the first time — but don't mock them for it.`);
+  }
+  lines.push('- Write "reason" about the room\'s mood, never about the student\'s writing.');
+
+  lines.push('');
   lines.push('Return the JSON object only.');
   return lines.join('\n');
 }
@@ -194,7 +217,8 @@ export function createDirectProvider(apiKey: string): AiProvider {
       const parsed = extractJson(content);
       if (!parsed) throw new Error("DeepSeek didn't return usable JSON. Try that again.");
 
-      const replies = (Array.isArray(parsed.crowd_replies) ? parsed.crowd_replies : [])
+      const source: any[] = Array.isArray(parsed.crowd_replies) ? parsed.crowd_replies : [];
+      const replies = source
         .slice(0, 3)
         .map((r: any) => ({ username: normHandle(r?.username), text: normText(r?.text) }))
         .filter(
@@ -203,9 +227,15 @@ export function createDirectProvider(apiKey: string): AiProvider {
         );
 
       const energy = Number(parsed.crowd_energy);
+      const repeat = Number(input.repeat) || 1;
+      const scrubbed = repeat <= 2 ? replies.filter((r) => !REPEAT_MOCK.test(r.text)) : replies;
+      const rawNoah = normText(parsed.noah_reply);
       return {
-        noah_reply: UNSAFE.test(String(parsed.noah_reply ?? '')) ? null : normText(parsed.noah_reply),
-        crowd_replies: replies,
+        noah_reply:
+          UNSAFE.test(String(rawNoah ?? '')) || (repeat <= 2 && rawNoah && REPEAT_MOCK.test(rawNoah))
+            ? null
+            : rawNoah,
+        crowd_replies: scrubbed,
         crowd_energy: Number.isFinite(energy) ? clamp(Math.round(energy), 0, 100) : Math.round(input.energy),
         reason: normText(parsed.reason, 120) ?? 'The room reacted.',
         flagged: Boolean(parsed.flagged) || FLAG.test(input.text),

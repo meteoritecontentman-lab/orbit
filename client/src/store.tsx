@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { connectServer, connectSoloKey, getBackend, getMode, getServerUrl } from './lib/api';
 import { isBlocked } from './lib/blocked';
 import { toMessage } from './lib/errors';
-import type { Backend, PostType, ProfileData, Snapshot, TeacherData } from './lib/types';
+import type { Backend, DeleteKind, PostType, ProfileData, Snapshot, TeacherData } from './lib/types';
 
 interface StoreValue {
   snap: Snapshot | null;
@@ -25,6 +25,7 @@ interface StoreValue {
   setEnergy: (value: number) => Promise<void>;
   resetSession: (scope: 'activity' | 'all') => Promise<void>;
   clearFlag: (id: string, kind: 'comment' | 'dm') => Promise<void>;
+  deleteEntry: (kind: DeleteKind, id: string) => Promise<void>;
   connect: (url: string) => Promise<void>;
   connectKey: (key: string) => Promise<void>;
   config: { url: string; mode: 'server' | 'local' | 'auto' };
@@ -255,6 +256,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [run],
   );
 
+  const deleteEntry = useCallback(
+    async (kind: DeleteKind, id: string) => {
+      const b = backendRef.current;
+      if (!b) return;
+      try {
+        await b.deleteEntry(kind, id);
+        await refresh();
+        setTeacherData(await b.teacherOverview());
+      } catch (err) {
+        setError(toMessage(err));
+      }
+    },
+    [refresh],
+  );
+
   const dismissError = useCallback(() => setError(null), []);
 
   const value: StoreValue = {
@@ -278,6 +294,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setEnergy,
     resetSession,
     clearFlag,
+    deleteEntry,
     connect,
     connectKey,
     config: { url: getServerUrl(), mode: getMode() },

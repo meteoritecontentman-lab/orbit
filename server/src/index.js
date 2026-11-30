@@ -337,6 +337,42 @@ function personName(handle) {
   return person ? `${person.first} ${person.last}`.trim() || handle : handle.replace('@', '');
 }
 
+const wordsOf = (text) =>
+  new Set(
+    String(text || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 3),
+  );
+
+/** How many times has this student already made this same point? */
+function similarCount(author, text, excludeId) {
+  const target = wordsOf(text);
+  if (target.size < 3) return 1;
+  let count = 0;
+  for (const c of state.comments.filter((c) => c.author === author && !c.ai && c.id !== excludeId).slice(-8)) {
+    const other = wordsOf(c.text);
+    const overlap = [...target].filter((w) => other.has(w)).length;
+    if (overlap / Math.max(target.size, 1) >= 0.4) count += 1;
+  }
+  return count + 1;
+}
+
+/**
+ * Fair-point floor: a genuinely good argument must move the meter, even if the
+ * model is stingy about it. Diminishing returns on repeated points keeps it
+ * hard without making it hopeless.
+ */
+function energyTargetFor(signal, repeat, aiTarget, current) {
+  if (signal > 0) {
+    const gain = repeat <= 1 ? 5 : repeat === 2 ? 4 : repeat === 3 ? 3 : 2;
+    return Math.max(aiTarget, current + gain);
+  }
+  if (signal < 0) return Math.min(aiTarget, current - 2);
+  return aiTarget;
+}
+
 /** Someone stood up for a student Noah turned on. */
 function softenTarget(handle) {
   const target = state.targets[handle];
@@ -361,7 +397,12 @@ async function maybeTurnOn(comment) {
     if (Object.keys(state.targets).length > 0) return; // one storyline at a time
 
     if (energySignal(comment.text) < 2) return; // has to be real pushback
-    if (state.energy >= 55) return; // room already leaning John
+    if (state.energy >= 50) return; // room already leaning John
+    // One good point shouldn't make you the target — it takes a pattern.
+    const priorFair = state.comments.filter(
+      (c) => c.author === handle && !c.ai && energySignal(c.text) > 0,
+    ).length;
+    if (priorFair < 2) return;
     if (Math.random() > 0.5) return;
 
     const callout = await generateCalloutPost({ first: person.first, handle });
@@ -371,7 +412,7 @@ async function maybeTurnOn(comment) {
     post.callout = handle;
 
     state.targets[handle] = { since: Date.now(), heat: 3, postId: post.id, defenders: 0 };
-    setEnergy(state.energy - 4, `Noah turned on ${person.first} for backing John.`);
+    setEnergy(state.energy - 2, `Noah turned on ${person.first} for backing John.`);
     store.save();
     broadcast();
   } catch (err) {
@@ -385,6 +426,8 @@ async function runCommentReaction(commentId) {
     if (!ctx) return;
     const comment = state.comments.find((c) => c.id === commentId);
     const person = state.people[comment.author];
+    const signal = energySignal(comment.text);
+    const repeat = similarCount(comment.author, comment.text, comment.id);
 
     const result = await reactToMessage({
       kind: 'comment',
@@ -394,6 +437,8 @@ async function runCommentReaction(commentId) {
       post: ctx.post,
       parent: ctx.parent,
       recent: ctx.recent,
+      signal,
+      repeat,
       note: state.targets[comment.author]
         ? `${comment.author} is the crowd's current target — Noah turned on them for defending John. Most of the room piles on them; one or two might defend them.`
         : undefined,
@@ -421,7 +466,8 @@ async function runCommentReaction(commentId) {
       return;
     }
 
-    let delta = clamp(result.crowd_energy - state.energy, -8, 8);
+    const target = energyTargetFor(signal, repeat, result.crowd_energy, state.energy);
+    const delta = clamp(target - state.energy, -8, 8);
     setEnergy(state.energy + delta, result.reason);
 
     if (result.noah_reply) {
@@ -453,6 +499,9 @@ async function runCommentReaction(commentId) {
 
     store.save();
     broadcast();
+
+    // If you're the target, defending yourself well also takes the heat off.
+    if (state.targets[comment.author] && signal > 0) softenTarget(comment.author);
 
     // The crowd just heard real pushback — Noah may pivot to this student.
     await maybeTurnOn(comment);
@@ -532,11 +581,16 @@ async function runPostReaction(postId) {
     const post = state.posts.find((p) => p.id === postId);
     if (!post) return;
 
+    const signal = energySignal(post.text);
+    const repeat = similarCount(post.author, post.text, post.id);
+
     const result = await reactToMessage({
       kind: 'post',
       author: post.author,
       text: post.text,
       energy: state.energy,
+      signal,
+      repeat,
       note: state.targets[post.author]
         ? `${post.author} is the crowd's current target — Noah turned on them for defending John.`
         : undefined,
@@ -563,7 +617,8 @@ async function runPostReaction(postId) {
       return;
     }
 
-    const delta = clamp(result.crowd_energy - state.energy, -4, 4);
+    const target = energyTargetFor(signal, repeat, result.crowd_energy, state.energy);
+    const delta = clamp(target - state.energy, -4, 4);
     if (delta !== 0) setEnergy(state.energy + delta, result.reason);
 
     if (result.noah_reply) {
@@ -917,6 +972,53 @@ app.post('/api/teacher/unflag', requireTeacher, (req, res) => {
   store.save();
   broadcast();
   res.json({ ok: true });
+});
+
+/**
+ * Permanent delete from the classroom record. Comments cascade to their
+ * replies, posts take their whole thread with them.
+ */
+app.post('/api/teacher/delete', requireTeacher, (req, res) => {
+  const { id, kind } = req.body || {};
+  if (!id) return res.status(400).json({ error: 'id_required' });
+
+  let removed = 0;
+
+  if (kind === 'comment') {
+    const ids = new Set([String(id)]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const c of state.comments) {
+        if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
+          ids.add(c.id);
+          grew = true;
+        }
+      }
+    }
+    const before = state.comments.length;
+    state.comments = state.comments.filter((c) => !ids.has(c.id));
+    removed = before - state.comments.length;
+  } else if (kind === 'dm') {
+    const before = state.dms.length;
+    state.dms = state.dms.filter((m) => m.id !== id);
+    removed = before - state.dms.length;
+  } else if (kind === 'post') {
+    const before = state.posts.length;
+    state.posts = state.posts.filter((p) => p.id !== id);
+    state.comments = state.comments.filter((c) => c.postId !== id);
+    removed = before - state.posts.length;
+  } else if (kind === 'blocked') {
+    const before = state.blocked.length;
+    state.blocked = state.blocked.filter((b) => b.id !== id);
+    removed = before - state.blocked.length;
+  } else {
+    return res.status(400).json({ error: 'unknown_kind' });
+  }
+
+  store.save();
+  broadcast();
+  res.json({ ok: true, removed });
 });
 
 /* ────────────────────────── static client (optional) ────────────────────────── */
