@@ -73,5 +73,11 @@ export function makeSeed() {
     comments,
     dms: [],
     lastReason: 'The room is still laughing with Noah.',
+    // How John is actually holding up in private. DMs to him move this.
+    morale: 34,
+    // Students Noah has turned on for defending John.
+    targets: {},
+    // Messages stopped by moderation, visible to the teacher only.
+    blocked: [],
   };
 }

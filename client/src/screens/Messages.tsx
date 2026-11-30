@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Send } from 'lucide-react';
+import { ArrowLeft, Loader2, Send, ShieldAlert } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar } from '../components/Avatar';
-import { clockTime, cn, timeAgo } from '../lib/utils';
+import { isBlocked } from '../lib/blocked';
+import { clockTime, cn, moraleLabel, timeAgo } from '../lib/utils';
 
 export function Messages() {
   const { username } = useParams();
@@ -18,6 +19,7 @@ export function Messages() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
+  const [blocked, setBlocked] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   const lastFromThem = thread.length > 0 && thread[thread.length - 1].from === other;
@@ -36,11 +38,14 @@ export function Messages() {
   async function send() {
     if (!other || text.trim().length < 1 || busy) return;
     const value = text.trim();
-    setText('');
     setBusy(true);
-    setPending(true);
     try {
       await sendDM(other, value);
+      setText('');
+      setPending(true);
+      setBlocked(null);
+    } catch (err) {
+      if (isBlocked(err)) setBlocked(err.message);
     } finally {
       setBusy(false);
     }
@@ -162,7 +167,17 @@ export function Messages() {
           <Avatar handle={other} person={person} size={34} />
           <div className="min-w-0">
             <div className="truncate text-[13.5px] font-semibold leading-tight">{name}</div>
-            <div className="truncate text-[11px] text-[#6f6f81]">{other}</div>
+            {other === '@john_webber' ? (
+              <div
+                className="truncate text-[10.5px] font-medium"
+                style={{ color: moraleLabel(snap!.morale).color }}
+                title="How John is actually doing"
+              >
+                he's {moraleLabel(snap!.morale).text}
+              </div>
+            ) : (
+              <div className="truncate text-[11px] text-[#6f6f81]">{other}</div>
+            )}
           </div>
         </Link>
       </div>
@@ -221,11 +236,20 @@ export function Messages() {
 
       {canDM ? (
         <div className="sticky bottom-[calc(58px+env(safe-area-inset-bottom))] z-30 mt-auto border-t border-white/[0.07] bg-ink-950/92 px-3 pb-3 pt-2.5 backdrop-blur-xl md:bottom-0">
+          {blocked && (
+            <div className="mb-2 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11.5px] leading-snug text-rose-200">
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{blocked}</span>
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <div className="flex flex-1 items-center rounded-2xl border border-white/[0.08] bg-ink-800 px-3 py-1.5 focus-within:border-orbit/60">
               <input
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  if (blocked) setBlocked(null);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void send();
                 }}

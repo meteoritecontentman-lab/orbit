@@ -91,8 +91,32 @@ General efficiency rules:
 - Prefer short outputs.
 - If the user message is just asking for random feed posts, only return the posts JSON.`;
 
+/**
+ * Live diagnostics for the teacher console and the join screen.
+ * `ok` is the result of the most recent real API call, so a broken key or an
+ * empty balance is visible instead of silently falling back to scripted lines.
+ */
+export const aiRuntime = {
+  lastOk: null,
+  lastError: null,
+  lastAt: null,
+  calls: 0,
+  fallbacks: 0,
+  lastSource: null,
+};
+
 export function aiStatus() {
-  return { enabled: Boolean(process.env.DEEPSEEK_API_KEY), model: MODEL, base: BASE };
+  return {
+    enabled: Boolean(process.env.DEEPSEEK_API_KEY),
+    model: MODEL,
+    base: BASE,
+    ok: aiRuntime.lastOk,
+    error: aiRuntime.lastError,
+    lastAt: aiRuntime.lastAt,
+    calls: aiRuntime.calls,
+    fallbacks: aiRuntime.fallbacks,
+    lastSource: aiRuntime.lastSource,
+  };
 }
 
 /* ────────────────────────── rate limiting ────────────────────────── */
@@ -144,8 +168,11 @@ async function request(model, messages, { temperature = 0.9, maxTokens = 420, js
       return { error: 'invalid JSON envelope' };
     }
     const content = data?.choices?.[0]?.message?.content;
-    if (!content) return { error: 'empty completion' };
-    return { content };
+    return {
+      content: content || '',
+      finish: data?.choices?.[0]?.finish_reason || null,
+      reasoningOnly: !content && Boolean(data?.choices?.[0]?.message?.reasoning_content),
+    };
   } catch (err) {
     return { error: err.name === 'AbortError' ? 'timeout' : err.message };
   } finally {
@@ -190,28 +217,56 @@ function extractJson(raw) {
   return null;
 }
 
-async function chat(messages, opts) {
-  if (!process.env.DEEPSEEK_API_KEY) return null;
+async function chat(messages, opts = {}) {
+  if (!process.env.DEEPSEEK_API_KEY) {
+    aiRuntime.lastOk = false;
+    aiRuntime.lastError = 'DEEPSEEK_API_KEY is missing';
+    aiRuntime.lastAt = Date.now();
+    return null;
+  }
   if (!takeToken()) {
+    aiRuntime.lastOk = false;
+    aiRuntime.lastError = 'local rate limit reached';
+    aiRuntime.lastAt = Date.now();
     console.warn('[ai] local rate limit hit — using fallback reactions');
     return null;
   }
 
   const models = MODEL === FALLBACK_MODEL ? [MODEL] : [MODEL, FALLBACK_MODEL];
+  let lastError = null;
+
   for (const model of models) {
-    let out = await request(model, messages, opts);
+    let budget = opts.maxTokens ?? 420;
+    let out = await request(model, messages, { ...opts, maxTokens: budget });
+
+    // deepseek-flash is a reasoning model: it can spend the whole budget
+    // thinking and return an empty answer. Give it room and try once more.
+    if (!out.content && (out.finish === 'length' || out.reasoningOnly) && budget < 2000) {
+      budget = Math.min(2000, budget * 3);
+      out = await request(model, messages, { ...opts, maxTokens: budget });
+    }
     // Some deployments reject response_format; retry once without it.
-    if (out.error && /response_format|json_object/i.test(out.error) && opts?.json !== false) {
-      out = await request(model, messages, { ...opts, json: false });
+    if (out.error && /response_format|json_object/i.test(out.error) && opts.json !== false) {
+      out = await request(model, messages, { ...opts, maxTokens: budget, json: false });
     }
-    if (out.content) return out.content;
-    const retriable = /model|not found|404/i.test(out.error || '');
-    if (!retriable) {
-      console.warn('[ai]', model, out.error);
-      return null;
+    if (out.content) {
+      aiRuntime.lastOk = true;
+      aiRuntime.lastError = null;
+      aiRuntime.lastAt = Date.now();
+      aiRuntime.calls += 1;
+      return out.content;
     }
-    console.warn('[ai]', model, out.error, '— trying fallback model');
+
+    lastError =
+      out.error || (out.reasoningOnly ? 'model only returned reasoning' : 'empty completion');
+    if (!/model|not found|404/i.test(lastError)) break;
+    console.warn('[ai]', model, lastError, '— trying fallback model');
   }
+
+  aiRuntime.lastOk = false;
+  aiRuntime.lastError = lastError || 'unknown error';
+  aiRuntime.lastAt = Date.now();
+  console.warn('[ai] call failed:', aiRuntime.lastError);
   return null;
 }
 
@@ -260,6 +315,26 @@ const JOHN_REPLIES = [
   'thanks for saying that fr',
   'yeah i saw it already',
 ];
+
+/** When a student is actually kind to John, he softens. */
+const JOHN_WARM = [
+  'that actually means a lot ngl',
+  'thanks fr, i needed that',
+  'ngl it got to me a bit',
+  'appreciate u man',
+  'lol i was about to delete it',
+  'yeah it stings but im good',
+  "youre like the only one saying that 😭",
+  "ill keep posting, idc what they say",
+  "that's the nicest thing anyones said all week",
+];
+
+const DM_PERSONAS = {
+  '@noah_vance': `He is petty, dry and deflects. He never fully apologises, but if the student is fair and keeps pushing he can show a flicker of guilt ("damn ok", "i mean its just jokes"). Never corny, never more than 2 short lines.`,
+  '@john_webber': `He's a normal kid who posts videos and streams - not a victim caricature, not corny. If the student is kind or checks on him, he softens: short, a little surprised, genuinely appreciates it, and may admit it stings. If they joke, he jokes back. If they're fake or mean, he goes dry and guarded. Never trauma-dump, never write a speech.`,
+};
+
+const CROWD_DM_PERSONA = `Casual, brief, a little nosy. One short line.`;
 
 const CROWD_DM_REPLIES = [
   'lmaoo what',
@@ -353,7 +428,7 @@ export function fallbackReaction(input) {
 
   let noahReply = null;
   if (kind === 'dm') {
-    if (to === '@john_webber') noahReply = pick(JOHN_REPLIES);
+    if (to === '@john_webber') noahReply = signal > 0 ? pick(JOHN_WARM) : pick(JOHN_REPLIES);
     else if (to === '@noah_vance') noahReply = pick(NOAH_REPLIES);
     else noahReply = pick(CROWD_DM_REPLIES);
   } else if (Math.random() < 0.55) {
@@ -394,32 +469,58 @@ function contextBlock(input) {
 
   lines.push(`Existing crowd handles you can use: ${CROWD.join(', ')}.`);
   lines.push('');
+
   if (input.kind === 'dm') {
-    lines.push(`STUDENT ACTION`);
-    lines.push(`${input.author} direct messaged ${input.to}: "${input.text}"`);
-    lines.push(`Put ${input.to}'s private reply in "noah_reply" (short, like a real dm). Set "crowd_replies" to [].`);
+    const persona = DM_PERSONAS[input.to] || CROWD_DM_PERSONA;
+    lines.push('STUDENT ACTION');
+    lines.push(`${input.author} is privately DMing ${input.to}. Nobody else can see this conversation.`);
+    if (input.history?.length) {
+      lines.push('Conversation so far (oldest first):');
+      for (const m of input.history.slice(-8)) lines.push(`  ${m.from}: ${m.text}`);
+    }
+    lines.push(`New message from ${input.author}: "${input.text}"`);
+    lines.push('');
+    lines.push(`Write ${input.to}'s next private reply. ${persona}`);
+    lines.push('Put their reply in "noah_reply". Set "crowd_replies" to [].');
+    lines.push('Private messages move crowd_energy by at most ±3.');
+  } else if (input.kind === 'post') {
+    lines.push('STUDENT POST');
+    lines.push(`${input.author} just posted: "${input.text}"`);
+    lines.push('Write 1-3 crowd comments reacting to this post (not to each other).');
+    lines.push('Include "@noah_vance" only if he would actually reply.');
   } else {
-    lines.push(`STUDENT ACTION`);
+    lines.push('STUDENT ACTION');
     lines.push(`${input.author} commented: "${input.text}"`);
     lines.push('Write 1-3 crowd replies that react to the student (not to each other). Include "@noah_vance" only if he would reply.');
   }
+
+  if (input.note) {
+    lines.push('');
+    lines.push(`CONTEXT: ${input.note}`);
+  }
+
   lines.push('');
   lines.push('Return the JSON object only.');
   return lines.join('\n');
 }
 
-/** React to a comment or DM. Always resolves to a valid reaction object. */
+/** React to a comment, a DM, or a student post. Always resolves to valid JSON. */
 export async function reactToMessage(input) {
   const reply = await chat(
     [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: contextBlock(input) },
     ],
-    { temperature: 0.95, maxTokens: 340 },
+    { temperature: 0.95, maxTokens: 600 },
   );
 
   const parsed = extractJson(reply);
-  if (!parsed || typeof parsed !== 'object') return fallbackReaction(input);
+  if (!parsed || typeof parsed !== 'object') {
+    aiRuntime.fallbacks += 1;
+    aiRuntime.lastSource = 'fallback';
+    return fallbackReaction(input);
+  }
+  aiRuntime.lastSource = 'ai';
 
   const crowd = Array.isArray(parsed.crowd_replies) ? parsed.crowd_replies : [];
   const replies = crowd
@@ -441,8 +542,7 @@ export async function reactToMessage(input) {
   };
 }
 
-/** Generate 3-4 filler posts for the homepage. Never about Noah or John. */
-export async function generateFeedPosts() {
+/** Generate 3-4 filler posts for the homepage. Never about Noah or John. */export async function generateFeedPosts() {
   const reply = await chat(
     [
       { role: 'system', content: SYSTEM_PROMPT },
@@ -452,10 +552,14 @@ export async function generateFeedPosts() {
           'Generate 3 random homepage posts for the feed now. Nothing about Noah or John. Mix gaming, school, sports, food and random thoughts. JSON only.',
       },
     ],
-    { temperature: 1, maxTokens: 400 },
+    { temperature: 1, maxTokens: 700 },
   );
 
   const parsed = extractJson(reply);
+  if (!parsed) {
+    aiRuntime.fallbacks += 1;
+    aiRuntime.lastSource = 'fallback';
+  }
   const posts = Array.isArray(parsed?.posts) ? parsed.posts : [];
   const cleanPosts = posts
     .slice(0, 4)
@@ -479,4 +583,35 @@ export async function generateFeedPosts() {
   }
 
   return { posts: chosen, source: cleanPosts.length ? 'ai' : 'fallback' };
+}
+
+/**
+ * Noah turns on a student who defended John.
+ * Returns a short callout caption, always school-safe.
+ */
+export async function generateCalloutPost({ first, handle }) {
+  const reply = await chat(
+    [
+      { role: 'system', content: SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: `Generate ONE post from @noah_vance clowning a classmate who just defended @john_webber in the comments. Their first name is "${first}" and handle is "${handle}". Petty and dry, under 14 words, no slurs, no threats, no sexual content. JSON only:
+{"posts":[{"username":"@noah_vance","caption":"...","likes":120,"type":"photo"}]}`,
+      },
+    ],
+    { temperature: 1, maxTokens: 520 },
+  );
+
+  const parsed = extractJson(reply);
+  const caption = normText(parsed?.posts?.[0]?.caption, 120);
+  if (caption && !isUnsafe(caption)) return { text: caption, source: 'ai' };
+
+  const fallback = [
+    `${first} really wrote an essay defending john 😭 bro is the new john`,
+    `not ${first} trying to be john's bodyguard 💀`,
+    `${first} fighting for his life in the comments rn 😭`,
+    `why is ${first} so pressed about john lol`,
+    `${first} is john's lawyer now 😭`,
+  ];
+  return { text: pick(fallback), source: 'fallback' };
 }

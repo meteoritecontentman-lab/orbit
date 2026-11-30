@@ -14,8 +14,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
 import { makeSeed } from './seed.js';
-import { clean, cleanName, isFlagged } from './moderation.js';
-import { reactToMessage, generateFeedPosts, aiStatus } from './ai.js';
+import { clean, cleanName, energySignal, isFlagged, isWarm } from './moderation.js';
+import { reactToMessage, generateFeedPosts, generateCalloutPost, aiStatus } from './ai.js';
 
 const PORT = Number(process.env.PORT || 8790);
 const TEACHER_PASSWORD = process.env.TEACHER_PASSWORD || 'orbit2026';
@@ -246,6 +246,7 @@ function stats() {
     comments: state.comments.length,
     dms: state.dms.length,
     flagged: state.comments.filter((c) => c.flagged).length + state.dms.filter((d) => d.flagged).length,
+    blocked: state.blocked.length,
   };
 }
 
@@ -267,7 +268,17 @@ function snapshot(req) {
     dmTargets: user?.role === 'teacher' ? [] : dmTargetsFor(me?.username),
     stats: stats(),
     lastReason: state.lastReason,
-    server: { ai: ai.enabled, model: ai.model, mode: 'server' },
+    morale: state.morale,
+    targets: state.targets,
+    server: {
+      ai: ai.enabled,
+      model: ai.model,
+      mode: 'server',
+      ok: ai.ok,
+      error: ai.error ? String(ai.error).slice(0, 180) : null,
+      calls: ai.calls,
+      fallbacks: ai.fallbacks,
+    },
   };
 }
 
@@ -285,6 +296,80 @@ function reactionContextFor(commentId) {
   return { post, parent, recent };
 }
 
+function setMorale(value) {
+  const next = clamp(Math.round(value), 0, 100);
+  if (next === state.morale) return;
+  state.morale = next;
+  store.save();
+}
+
+const BLOCK_NOTICE = 'That message was blocked. It crosses the line for this class.';
+
+/** Every blocked message is kept for the teacher, never shown in the feed. */
+function blockMessage({ author, text, kind, context, reason, source = 'rules' }) {
+  const entry = {
+    id: uid(),
+    author,
+    text: clean(text, 400),
+    kind,
+    context: context || '',
+    reason: reason || BLOCK_NOTICE,
+    source,
+    at: Date.now(),
+  };
+  state.blocked.unshift(entry);
+  if (state.blocked.length > 200) state.blocked.length = 200;
+  store.save();
+  broadcast();
+  return entry;
+}
+
+function personName(handle) {
+  const person = state.people[handle];
+  return person ? `${person.first} ${person.last}`.trim() || handle : handle.replace('@', '');
+}
+
+/** Someone stood up for a student Noah turned on. */
+function softenTarget(handle) {
+  const target = state.targets[handle];
+  if (!target) return;
+  target.heat = Math.max(0, (target.heat ?? 1) - 1);
+  target.defenders = (target.defenders ?? 0) + 1;
+  if (target.heat === 0) {
+    delete state.targets[handle];
+    setEnergy(state.energy + 5, `${personName(handle)} isn't standing alone anymore.`);
+  }
+  store.save();
+  broadcast();
+}
+
+/** Standing up for John has a cost: Noah can turn the room on you next. */
+async function maybeTurnOn(comment) {
+  try {
+    const handle = comment.author;
+    const person = state.people[handle];
+    if (!person || person.kind !== 'student') return;
+    if (state.targets[handle]) return;
+    if (Object.keys(state.targets).length > 0) return; // one storyline at a time
+
+    if (energySignal(comment.text) < 2) return; // has to be real pushback
+    if (state.energy >= 55) return; // room already leaning John
+    if (Math.random() > 0.5) return;
+
+    const callout = await generateCalloutPost({ first: person.first, handle });
+    const post = addPost({ author: '@noah_vance', text: callout.text, type: 'photo' });
+    post.likes = 60 + Math.floor(Math.random() * 180);
+    post.callout = handle;
+
+    state.targets[handle] = { since: Date.now(), heat: 3, postId: post.id, defenders: 0 };
+    setEnergy(state.energy - 4, `Noah turned on ${person.first} for backing John.`);
+    store.save();
+    broadcast();
+  } catch (err) {
+    console.error('[turn-on]', err);
+  }
+}
+
 async function runCommentReaction(commentId) {
   try {
     const ctx = reactionContextFor(commentId);
@@ -300,12 +385,27 @@ async function runCommentReaction(commentId) {
       post: ctx.post,
       parent: ctx.parent,
       recent: ctx.recent,
+      note: state.targets[comment.author]
+        ? `${comment.author} is the crowd's current target — Noah turned on them for defending John. Most of the room piles on them; one or two might defend them.`
+        : undefined,
     });
 
-    if (result.flagged) comment.flagged = true;
+    if (result.flagged) {
+      // DeepSeek caught something the word list missed. Pull it, log it.
+      const index = state.comments.findIndex((c) => c.id === comment.id);
+      if (index >= 0) state.comments.splice(index, 1);
+      blockMessage({
+        author: comment.author,
+        text: comment.text,
+        kind: 'comment',
+        context: ctx.post ? `comment on ${ctx.post.author}'s post` : 'comment',
+        reason: result.reason || 'Flagged by AI moderation.',
+        source: 'ai',
+      });
+      return;
+    }
 
     let delta = clamp(result.crowd_energy - state.energy, -8, 8);
-    if (result.flagged) delta = Math.min(delta, 0);
     setEnergy(state.energy + delta, result.reason);
 
     if (result.noah_reply) {
@@ -337,6 +437,9 @@ async function runCommentReaction(commentId) {
 
     store.save();
     broadcast();
+
+    // The crowd just heard real pushback — Noah may pivot to this student.
+    await maybeTurnOn(comment);
   } catch (err) {
     console.error('[reaction]', err);
   }
@@ -347,15 +450,38 @@ async function runDMReaction(dmId) {
     const dm = state.dms.find((m) => m.id === dmId);
     if (!dm) return;
 
+    // Give the model the actual conversation so replies don't loop.
+    const history = state.dms
+      .filter(
+        (m) =>
+          m.id !== dm.id &&
+          ((m.from === dm.from && m.to === dm.to) || (m.from === dm.to && m.to === dm.from)),
+      )
+      .slice(-8)
+      .map((m) => ({ from: m.from, text: m.text }));
+
     const result = await reactToMessage({
       kind: 'dm',
       author: dm.from,
       to: dm.to,
       text: dm.text,
       energy: state.energy,
+      history,
     });
 
-    if (result.flagged) dm.flagged = true;
+    if (result.flagged) {
+      const index = state.dms.findIndex((m) => m.id === dm.id);
+      if (index >= 0) state.dms.splice(index, 1);
+      blockMessage({
+        author: dm.from,
+        text: dm.text,
+        kind: 'dm',
+        context: `dm to ${dm.to}`,
+        reason: result.reason || 'Flagged by AI moderation.',
+        source: 'ai',
+      });
+      return;
+    }
 
     const delta = clamp(result.crowd_energy - state.energy, -3, 3);
     if (delta !== 0) setEnergy(state.energy + delta, result.reason);
@@ -364,6 +490,12 @@ async function runDMReaction(dmId) {
     ensurePerson(dm.to);
     addDM({ from: dm.to, to: dm.from, text: reply, ai: true });
 
+    // Private kindness actually lands. This is the part the activity is about.
+    if (dm.to === '@john_webber') {
+      const shift = isWarm(dm.text) ? 5 : result.flagged ? -4 : delta < 0 ? -2 : 0;
+      if (shift) setMorale(state.morale + shift);
+    }
+
     store.save();
     broadcast();
   } catch (err) {
@@ -371,11 +503,68 @@ async function runDMReaction(dmId) {
   }
 }
 
+/** The crowd reacts to a post a student wrote, not just to comments. */
+async function runPostReaction(postId) {
+  try {
+    const post = state.posts.find((p) => p.id === postId);
+    if (!post) return;
+
+    const result = await reactToMessage({
+      kind: 'post',
+      author: post.author,
+      text: post.text,
+      energy: state.energy,
+      note: state.targets[post.author]
+        ? `${post.author} is the crowd's current target — Noah turned on them for defending John.`
+        : undefined,
+    });
+
+    if (result.flagged) {
+      const index = state.posts.findIndex((p) => p.id === post.id);
+      if (index >= 0) state.posts.splice(index, 1);
+      blockMessage({
+        author: post.author,
+        text: post.text,
+        kind: 'post',
+        context: 'new post',
+        reason: result.reason || 'Flagged by AI moderation.',
+        source: 'ai',
+      });
+      return;
+    }
+
+    const delta = clamp(result.crowd_energy - state.energy, -4, 4);
+    if (delta !== 0) setEnergy(state.energy + delta, result.reason);
+
+    if (result.noah_reply) {
+      ensurePerson('@noah_vance');
+      addComment({ postId, parentId: null, author: '@noah_vance', text: result.noah_reply, ai: true });
+    }
+    for (const reply of result.crowd_replies) {
+      ensurePerson(reply.username);
+      addComment({ postId, parentId: null, author: reply.username, text: reply.text, ai: true });
+    }
+
+    store.save();
+    broadcast();
+  } catch (err) {
+    console.error('[post reaction]', err);
+  }
+}
+
 /* ────────────────────────── routes ────────────────────────── */
 
 app.get('/api/health', (_req, res) => {
   const ai = aiStatus();
-  res.json({ ok: true, ai: ai.enabled, model: ai.model, uptime: process.uptime() });
+  res.json({
+    ok: true,
+    ai: ai.enabled,
+    model: ai.model,
+    aiOk: ai.ok,
+    aiError: ai.error,
+    aiCalls: ai.calls,
+    uptime: process.uptime(),
+  });
 });
 
 app.post('/api/join', (req, res) => {
@@ -441,10 +630,24 @@ app.post('/api/posts', requireStudent, (req, res) => {
   const type = ['video', 'photo', 'stream'].includes(req.body?.type) ? req.body.type : 'photo';
   if (text.length < 2) return res.status(400).json({ error: 'Say something first.' });
 
+  if (isFlagged(text)) {
+    blockMessage({
+      author: req.user.username,
+      text,
+      kind: 'post',
+      context: 'tried to post',
+      reason: 'Blocked by class rules: language or insults that cross the line.',
+    });
+    return res.json({ blocked: true, reason: BLOCK_NOTICE });
+  }
+
   const post = addPost({ author: req.user.username, text, type });
   store.save();
   broadcast();
   res.json({ post });
+
+  // The room reacts to what a student posted.
+  void runPostReaction(post.id);
 });
 
 app.post('/api/posts/:id/like', requireStudent, (req, res) => {
@@ -471,6 +674,17 @@ app.post('/api/comments', requireStudent, (req, res) => {
   if (!post) return res.status(404).json({ error: 'post_not_found' });
   if (text.length < 2) return res.status(400).json({ error: 'Say something first.' });
 
+  if (isFlagged(text)) {
+    blockMessage({
+      author: req.user.username,
+      text,
+      kind: 'comment',
+      context: `comment on ${post.author}'s post`,
+      reason: 'Blocked by class rules: language or insults that cross the line.',
+    });
+    return res.json({ blocked: true, reason: BLOCK_NOTICE });
+  }
+
   let parentId = req.body?.parentId ? String(req.body.parentId) : null;
   if (parentId && !state.comments.some((c) => c.id === parentId)) parentId = null;
 
@@ -479,8 +693,17 @@ app.post('/api/comments', requireStudent, (req, res) => {
     parentId,
     author: req.user.username,
     text,
-    flagged: isFlagged(text),
+    flagged: false,
   });
+
+  // Standing up for the student Noah turned on actually helps them.
+  if (
+    post.callout &&
+    post.callout !== req.user.username &&
+    energySignal(text) > 0
+  ) {
+    softenTarget(post.callout);
+  }
 
   store.save();
   broadcast();
@@ -500,7 +723,23 @@ app.post('/api/dms', requireStudent, (req, res) => {
   }
   if (text.length < 1) return res.status(400).json({ error: 'Say something first.' });
 
-  const dm = addDM({ from: req.user.username, to, text, flagged: isFlagged(text) });
+  if (isFlagged(text)) {
+    blockMessage({
+      author: req.user.username,
+      text,
+      kind: 'dm',
+      context: `dm to ${to}`,
+      reason: 'Blocked by class rules: language or insults that cross the line.',
+    });
+    return res.json({ blocked: true, reason: BLOCK_NOTICE });
+  }
+
+  const dm = addDM({ from: req.user.username, to, text, flagged: false });
+
+  if (state.targets[to] && (isWarm(text) || energySignal(text) > 0)) {
+    softenTarget(to);
+  }
+
   store.save();
   broadcast();
   res.json({ dm });
@@ -582,6 +821,8 @@ app.get('/api/teacher/overview', requireTeacher, (_req, res) => {
     energy: state.energy,
     energyHistory: state.energyHistory.slice(-80),
     lastReason: state.lastReason,
+    morale: state.morale,
+    ai: aiStatus(),
     students: Object.values(state.people)
       .filter((p) => p.kind === 'student')
       .sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
@@ -595,6 +836,12 @@ app.get('/api/teacher/overview', requireTeacher, (_req, res) => {
     comments: state.comments,
     dms: state.dms,
     flags,
+    blocked: state.blocked.map((b) => ({ ...b, name: personName(b.author) })),
+    targets: Object.entries(state.targets).map(([handle, target]) => ({
+      handle,
+      name: personName(handle),
+      ...target,
+    })),
     stats: stats(),
   });
 });
@@ -618,6 +865,9 @@ app.post('/api/teacher/reset', requireTeacher, (req, res) => {
     state.energy = 22;
     state.energyHistory = [{ t: Date.now(), v: 22 }];
     state.lastReason = 'Session reset.';
+    state.morale = 34;
+    state.targets = {};
+    state.blocked = [];
   }
   store.save();
   broadcast();

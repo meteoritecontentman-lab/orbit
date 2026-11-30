@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, LogOut, MessageCircle, Shield, UserPlus } from 'lucide-react';
+import { ArrowLeft, Check, Heart, LogOut, MessageCircle, Shield, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar } from '../components/Avatar';
 import { PostCard } from '../components/PostCard';
-import { paletteFor, timeAgo } from '../lib/utils';
+import { moraleLabel, paletteFor, timeAgo } from '../lib/utils';
 import type { ProfileData } from '../lib/types';
 
 export function Profile({ self }: { self?: boolean }) {
@@ -127,6 +127,21 @@ export function Profile({ self }: { self?: boolean }) {
             {isMe && <span className="chip">you</span>}
           </div>
           <p className="text-[13px] text-[#6f6f81]">{handle}</p>
+
+          {person.username === '@john_webber' &&
+            (() => {
+              const mood = moraleLabel(snap!.morale);
+              return (
+                <div
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                  style={{ borderColor: `${mood.color}55`, color: mood.color, background: `${mood.color}12` }}
+                  title="How John is actually doing. DMs to him move this."
+                >
+                  <Heart className="h-3 w-3" /> he's {mood.text}
+                </div>
+              );
+            })()}
+
           {person.bio && <p className="mt-2 max-w-[46ch] text-[13.5px] leading-snug text-[#c9c9d6]">{person.bio}</p>}
 
           <div className="mt-3 flex items-center gap-4 text-[12.5px] text-[#8a8a9c]">

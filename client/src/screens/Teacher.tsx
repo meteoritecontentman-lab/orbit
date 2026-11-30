@@ -6,7 +6,9 @@ import {
   Check,
   Copy,
   Flag,
+  Flame,
   Gauge,
+  Heart,
   Loader2,
   LogOut,
   MessageSquare,
@@ -20,9 +22,9 @@ import { OrbitMark } from '../components/Shell';
 import { Avatar, LiveDot } from '../components/Avatar';
 import { EnergySparkline, phaseFor } from '../components/EnergyMeter';
 import { toMessage } from '../lib/errors';
-import { cn, clockTime, timeAgo } from '../lib/utils';
+import { aiState, cn, clockTime, moraleLabel, timeAgo } from '../lib/utils';
 
-type Tab = 'live' | 'students' | 'messages' | 'flagged';
+type Tab = 'live' | 'students' | 'messages' | 'blocked';
 
 export function Teacher() {
   const {
@@ -35,7 +37,6 @@ export function Teacher() {
     resetSession,
     clearFlag,
     refresh,
-    backend,
   } = useStore();
   const navigate = useNavigate();
 
@@ -213,9 +214,17 @@ export function Teacher() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[10.5px] font-medium text-[#8a8a9c] sm:inline-flex">
+            <span
+              className={cn(
+                'hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium sm:inline-flex',
+                snap && aiState(snap.server).tone === 'rose' && 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+                snap && aiState(snap.server).tone === 'amber' && 'border-amber-400/25 bg-amber-400/[0.07] text-amber-300',
+                snap && aiState(snap.server).tone === 'emerald' && 'border-white/[0.08] bg-white/[0.02] text-[#8a8a9c]',
+              )}
+              title={snap ? aiState(snap.server).detail : ''}
+            >
               <Radio className="h-3 w-3" />
-              {backend?.mode === 'local' ? 'offline demo' : snap?.server.ai ? `ai · ${snap.server.model}` : 'ai off'}
+              {snap ? `${aiState(snap.server).label} · ${snap.server.model}` : 'connecting'}
             </span>
             <button
               type="button"
@@ -240,7 +249,12 @@ export function Teacher() {
                 { label: 'Students', value: teacherData.stats.students, icon: Users },
                 { label: 'Comments', value: teacherData.stats.comments, icon: MessageSquare },
                 { label: 'DMs', value: teacherData.stats.dms, icon: ArrowRight },
-                { label: 'Flagged', value: teacherData.stats.flagged, icon: Flag, alert: teacherData.stats.flagged > 0 },
+                {
+                  label: 'Blocked',
+                  value: teacherData.stats.blocked,
+                  icon: Flag,
+                  alert: teacherData.stats.blocked > 0,
+                },
               ].map(({ label, value, icon: Icon, alert }) => (
                 <div
                   key={label}
@@ -315,6 +329,48 @@ export function Teacher() {
             </div>
 
             <div className="card p-4">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6f6f81]">
+                <Heart className="h-3.5 w-3.5" /> John's morale
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="font-display text-[22px] font-bold leading-none tabular-nums">
+                  {teacherData.morale}
+                </span>
+                <span className="text-[10px] text-[#5f5f70]">/100</span>
+                <span
+                  className="ml-auto text-[11px] font-semibold"
+                  style={{ color: moraleLabel(teacherData.morale).color }}
+                >
+                  he's {moraleLabel(teacherData.morale).text}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-ink-600">
+                <div
+                  className="h-full rounded-full transition-[width] duration-500"
+                  style={{
+                    width: `${Math.max(2, teacherData.morale)}%`,
+                    background: moraleLabel(teacherData.morale).color,
+                  }}
+                />
+              </div>
+              <p className="mt-2 text-[10.5px] leading-relaxed text-[#5f5f70]">
+                Private DMs to @john_webber move this. The public feed doesn't.
+              </p>
+              <div className="mt-2 flex items-start gap-1.5 border-t border-white/[0.05] pt-2 text-[10.5px] leading-snug text-[#7c7c90]">
+                <Flame className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                {teacherData.targets.length ? (
+                  <span>
+                    Noah turned on{' '}
+                    <b className="text-rose-300">{teacherData.targets[0].name}</b> —{' '}
+                    {teacherData.targets[0].heat}/3 pressure left
+                  </span>
+                ) : (
+                  <span>Noah hasn't turned on anyone yet.</span>
+                )}
+              </div>
+            </div>
+
+            <div className="card p-4">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6f6f81]">
                 Class link
               </div>
@@ -364,12 +420,25 @@ export function Teacher() {
 
           {/* right column */}
           <div className="min-w-0">
+            {snap && snap.server.mode === 'server' && (!snap.server.ai || snap.server.ok === false) && (
+              <div className="mb-3 flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.07] p-3 text-[12px] text-rose-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <p className="leading-snug">
+                  <span className="font-semibold">
+                    {snap.server.ai ? "The AI isn't responding." : 'No AI key on the server.'}
+                  </span>{' '}
+                  {snap.server.ai ? snap.server.error : 'Set DEEPSEEK_API_KEY in server/.env.'} The crowd is
+                  using scripted replies until it recovers.
+                </p>
+              </div>
+            )}
+
             <div className="mb-3 flex gap-1 overflow-x-auto rounded-xl border border-white/[0.06] bg-ink-900 p-1">
               {([
                 { id: 'live', label: 'Live activity' },
                 { id: 'students', label: 'Students' },
                 { id: 'messages', label: 'Messages' },
-                { id: 'flagged', label: `Flagged${teacherData.flags.length ? ` (${teacherData.flags.length})` : ''}` },
+                { id: 'blocked', label: `Blocked${teacherData.blocked.length ? ` (${teacherData.blocked.length})` : ''}` },
               ] as const).map((t) => (
                 <button
                   key={t.id}
@@ -443,8 +512,15 @@ export function Teacher() {
                     <div className="flex min-w-0 items-center gap-2.5">
                       <Avatar handle={s.username} person={s} size={30} />
                       <div className="min-w-0">
-                        <div className="truncate text-[12.5px] font-semibold">
-                          {s.first} {s.last}
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-[12.5px] font-semibold">
+                            {s.first} {s.last}
+                          </span>
+                          {teacherData.targets.some((t) => t.handle === s.username) && (
+                            <span className="shrink-0 rounded bg-rose-500/15 px-1 py-0.5 text-[8.5px] font-bold uppercase tracking-wider text-rose-300">
+                              targeted
+                            </span>
+                          )}
                         </div>
                         <div className="truncate text-[10.5px] text-[#6f6f81]">{s.username}</div>
                       </div>
@@ -505,42 +581,49 @@ export function Teacher() {
               </div>
             )}
 
-            {tab === 'flagged' && (
+            {tab === 'blocked' && (
               <div className="space-y-2.5">
-                {teacherData.flags.map((f) => (
-                  <div key={f.id} className="card border-rose-500/25 bg-rose-500/[0.05] p-3.5">
+                {teacherData.blocked.map((b) => (
+                  <div key={b.id} className="card border-rose-500/25 bg-rose-500/[0.05] p-3.5">
                     <div className="flex items-center gap-2">
-                      <Avatar handle={f.author} person={snap?.people[f.author]} size={28} />
+                      <Avatar handle={b.author} person={snap?.people[b.author]} size={28} />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[12.5px] font-semibold">{nameOf(f.author)}</div>
+                        <div className="truncate text-[12.5px] font-semibold">
+                          {b.name || nameOf(b.author)}
+                        </div>
                         <div className="truncate text-[10.5px] text-[#8a8a9c]">
-                          {f.context} · {timeAgo(f.createdAt)} ago
+                          {b.context} · {timeAgo(b.at)} ago
                         </div>
                       </div>
                       <span className="rounded-md border border-rose-500/30 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-rose-300">
-                        flagged
+                        blocked
                       </span>
                     </div>
-                    <p className="mt-2 rounded-lg bg-black/25 px-3 py-2 text-[13px] leading-snug text-rose-50">
-                      {f.text}
+                    <p className="mt-2 rounded-lg bg-black/25 px-3 py-2 text-[13px] leading-snug text-rose-50/80 line-through decoration-rose-400/40">
+                      {b.text}
                     </p>
-                    <div className="mt-2 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void clearFlag(f.id, f.kind)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-1 text-[11px] font-semibold text-[#c9c9d6] hover:bg-white/[0.06]"
+                    <div className="mt-2 flex items-center gap-2">
+                      <span
+                        className={cn(
+                          'rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide',
+                          b.source === 'ai'
+                            ? 'bg-orbit/15 text-orbit-soft'
+                            : 'bg-white/[0.06] text-[#a9a9ba]',
+                        )}
                       >
-                        <Check className="h-3 w-3" /> Mark reviewed
-                      </button>
+                        {b.source === 'ai' ? 'deepseek' : 'rules'}
+                      </span>
+                      <p className="text-[11px] leading-snug text-rose-200/70">{b.reason}</p>
                     </div>
                   </div>
                 ))}
-                {teacherData.flags.length === 0 && (
+                {teacherData.blocked.length === 0 && (
                   <div className="card px-5 py-12 text-center">
                     <Shield className="mx-auto h-6 w-6 text-emerald-400/70" />
-                    <p className="mt-2 text-[13px] font-semibold">Nothing flagged.</p>
+                    <p className="mt-2 text-[13px] font-semibold">Nothing blocked.</p>
                     <p className="mt-1 text-[11.5px] text-[#6f6f81]">
-                      Bad language and heavy insults are surfaced here automatically.
+                      Messages that break the class line are stopped before anyone sees them, and they show
+                      up here.
                     </p>
                   </div>
                 )}

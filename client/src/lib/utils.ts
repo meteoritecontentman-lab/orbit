@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { ServerInfo } from './types';
 
 export function cn(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ');
@@ -67,4 +68,34 @@ export function fakeDuration(id: string): string {
 
 export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** John's private mood — narrative, not a score. */
+export function moraleLabel(morale: number): { text: string; color: string } {
+  if (morale < 30) return { text: 'having a rough week', color: '#fb7185' };
+  if (morale < 55) return { text: 'keeping it together', color: '#fbbf24' };
+  if (morale < 75) return { text: 'doing a bit better', color: '#a3e635' };
+  return { text: 'genuinely good lately', color: '#34d399' };
+}
+
+/** One readable answer to "is the AI actually running?". */
+export function aiState(server: ServerInfo): {
+  label: string;
+  tone: 'emerald' | 'amber' | 'rose';
+  detail: string;
+} {
+  if (server.mode === 'local') {
+    return {
+      label: 'demo',
+      tone: 'amber',
+      detail: 'Offline demo — replies are pre-written, not AI.',
+    };
+  }
+  if (!server.ai) {
+    return { label: 'ai off', tone: 'amber', detail: 'No DEEPSEEK_API_KEY on the server.' };
+  }
+  if (server.ok === false) {
+    return { label: 'ai error', tone: 'rose', detail: server.error || 'The last AI call failed.' };
+  }
+  return { label: 'live', tone: 'emerald', detail: `AI connected · ${server.model}` };
 }

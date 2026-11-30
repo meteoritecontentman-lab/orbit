@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Send, X } from 'lucide-react';
+import { ArrowLeft, Loader2, Send, ShieldAlert, X } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar } from '../components/Avatar';
 import { PostCard } from '../components/PostCard';
+import { isBlocked } from '../lib/blocked';
 import { cn, timeAgo } from '../lib/utils';
 import type { Comment } from '../lib/types';
 
@@ -70,6 +71,7 @@ export function PostDetail() {
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState<string | null>(null);
 
   const post = snap!.posts.find((p) => p.id === id);
   const me = snap!.me!;
@@ -124,7 +126,10 @@ export function PostDetail() {
       await comment(post.id, text.trim(), replyTo);
       setText('');
       setReplyTo(null);
+      setBlocked(null);
       window.setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }), 250);
+    } catch (err) {
+      if (isBlocked(err)) setBlocked(err.message);
     } finally {
       setBusy(false);
     }
@@ -203,12 +208,21 @@ export function PostDetail() {
             </button>
           </div>
         )}
+        {blocked && (
+          <div className="mb-2 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11.5px] leading-snug text-rose-200">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{blocked}</span>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <Avatar handle={me.username} person={me} size={32} />
           <div className="flex flex-1 items-center gap-1 rounded-2xl border border-white/[0.08] bg-ink-800 px-3 py-1.5 focus-within:border-orbit/60">
             <input
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (blocked) setBlocked(null);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void send();
               }}

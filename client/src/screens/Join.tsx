@@ -4,7 +4,7 @@ import { ArrowRight, Loader2, PlugZap, Shield, Wifi, WifiOff } from 'lucide-reac
 import { useStore } from '../store';
 import { OrbitMark } from '../components/Shell';
 import { toMessage } from '../lib/errors';
-import { cn } from '../lib/utils';
+import { aiState, cn } from '../lib/utils';
 
 export function Join() {
   const { snap, join, backend, config, connect, goOffline } = useStore();
@@ -21,6 +21,8 @@ export function Join() {
 
   const isLocal = backend?.mode === 'local';
   const aiOn = snap?.server.ai ?? false;
+  const ai = snap ? aiState(snap.server) : null;
+  const aiBroken = ai?.tone === 'rose';
 
   const valid = first.trim().length >= 2 && last.trim().length >= 1;
 
@@ -83,7 +85,12 @@ export function Join() {
               {isLocal ? <WifiOff className="h-3 w-3" /> : <Wifi className="h-3 w-3" />}
               {isLocal ? 'offline demo' : 'class server'}
             </span>
-            <span className="chip">{aiOn ? 'AI crowd on' : 'scripted crowd'}</span>
+            <span
+              className={cn('chip', aiBroken && '!border-rose-500/30 !bg-rose-500/10 !text-rose-300')}
+              title={ai?.detail}
+            >
+              {isLocal ? 'scripted crowd' : aiBroken ? 'AI error' : aiOn ? 'AI crowd on' : 'scripted crowd'}
+            </span>
           </div>
         </div>
 
@@ -94,6 +101,19 @@ export function Join() {
               Use your <span className="font-semibold text-[#c9c9d6]">real first and last name</span>. No
               anonymous accounts — this is a class activity.
             </p>
+
+            {isLocal && (
+              <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
+                <span className="font-semibold">Offline demo.</span> The crowd replies are pre-written, so
+                your DeepSeek key isn't being used here. Run the class server for real AI.
+              </div>
+            )}
+
+            {aiBroken && !isLocal && (
+              <div className="mt-3 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-[11px] leading-relaxed text-rose-200">
+                <span className="font-semibold">AI error.</span> {ai?.detail}
+              </div>
+            )}
 
             <form onSubmit={submit} className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">

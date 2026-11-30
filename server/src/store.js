@@ -29,6 +29,9 @@ export function createStore(seedFn) {
         comments: saved.comments ?? [],
         dms: saved.dms ?? [],
         lastReason: saved.lastReason ?? '',
+        morale: typeof saved.morale === 'number' ? saved.morale : 34,
+        targets: saved.targets ?? {},
+        blocked: saved.blocked ?? [],
       };
     } catch {
       return null;
@@ -58,6 +61,9 @@ export function createStore(seedFn) {
     state.comments = fresh.comments;
     state.dms = fresh.dms;
     state.lastReason = fresh.lastReason;
+    state.morale = fresh.morale;
+    state.targets = fresh.targets ?? {};
+    state.blocked = fresh.blocked ?? [];
     persist();
   }
 

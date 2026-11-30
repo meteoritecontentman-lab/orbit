@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { connectServer, getBackend, getMode, getServerUrl, useOfflineDemo } from './lib/api';
+import { isBlocked } from './lib/blocked';
 import { toMessage } from './lib/errors';
 import type { Backend, PostType, ProfileData, Snapshot, TeacherData } from './lib/types';
 
@@ -159,13 +160,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const like = useCallback((id: string) => run((b) => b.like(id)), [run]);
+
+  /** These three can be rejected by moderation, so the UI needs the error. */
   const comment = useCallback(
-    (postId: string, text: string, parentId?: string | null) =>
-      run((b) => b.comment(postId, text, parentId ?? null)),
-    [run],
+    async (postId: string, text: string, parentId?: string | null) => {
+      const b = backendRef.current;
+      if (!b) return;
+      try {
+        await b.comment(postId, text, parentId ?? null);
+        await refresh();
+      } catch (err) {
+        if (isBlocked(err)) throw err;
+        setError(toMessage(err));
+      }
+    },
+    [refresh],
   );
-  const createPost = useCallback((text: string, type: PostType) => run((b) => b.createPost(text, type)), [run]);
-  const sendDM = useCallback((to: string, text: string) => run((b) => b.sendDM(to, text)), [run]);
+
+  const createPost = useCallback(
+    async (text: string, type: PostType) => {
+      const b = backendRef.current;
+      if (!b) return;
+      try {
+        await b.createPost(text, type);
+        await refresh();
+      } catch (err) {
+        if (isBlocked(err)) throw err;
+        setError(toMessage(err));
+      }
+    },
+    [refresh],
+  );
+
+  const sendDM = useCallback(
+    async (to: string, text: string) => {
+      const b = backendRef.current;
+      if (!b) return;
+      try {
+        await b.sendDM(to, text);
+        await refresh();
+      } catch (err) {
+        if (isBlocked(err)) throw err;
+        setError(toMessage(err));
+      }
+    },
+    [refresh],
+  );
   const refreshFeed = useCallback(async () => {
     const b = backendRef.current;
     if (!b) return;

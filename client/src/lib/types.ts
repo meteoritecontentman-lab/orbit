@@ -55,12 +55,45 @@ export interface Stats {
   comments: number;
   dms: number;
   flagged: number;
+  blocked: number;
+}
+
+export interface TargetInfo {
+  since: number;
+  heat: number;
+  postId: string;
+  defenders?: number;
+}
+
+export interface BlockedItem {
+  id: string;
+  author: string;
+  name?: string;
+  text: string;
+  kind: 'post' | 'comment' | 'dm';
+  context: string;
+  reason: string;
+  source: 'rules' | 'ai';
+  at: number;
 }
 
 export interface ServerInfo {
   ai: boolean;
   model: string;
   mode: 'server' | 'local';
+  ok?: boolean | null;
+  error?: string | null;
+  calls?: number;
+  fallbacks?: number;
+}
+
+export interface AiInfo {
+  enabled: boolean;
+  model: string;
+  ok: boolean | null;
+  error: string | null;
+  calls: number;
+  fallbacks: number;
 }
 
 export interface Snapshot {
@@ -75,6 +108,8 @@ export interface Snapshot {
   dmTargets: string[];
   stats: Stats;
   lastReason: string;
+  morale: number;
+  targets: Record<string, TargetInfo>;
   server: ServerInfo;
 }
 
@@ -103,12 +138,16 @@ export interface TeacherData {
   energy: number;
   energyHistory: { t: number; v: number }[];
   lastReason: string;
+  morale: number;
+  ai?: AiInfo;
   students: TeacherStudent[];
   cast: Person[];
   posts: Post[];
   comments: Comment[];
   dms: DM[];
   flags: FlaggedItem[];
+  blocked: BlockedItem[];
+  targets: (TargetInfo & { handle: string; name: string })[];
   stats: Stats;
 }
 

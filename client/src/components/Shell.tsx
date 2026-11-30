@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../store';
-import { cn, formatCount } from '../lib/utils';
+import { aiState, cn, formatCount } from '../lib/utils';
 import { Avatar, LiveDot } from './Avatar';
 import { EnergyCard, EnergyMini, EnergyPill } from './EnergyMeter';
 import { Composer } from './Composer';
@@ -170,6 +170,14 @@ export function Shell({ children }: { children: ReactNode }) {
             <Link to="/" className="flex items-center gap-2">
               <OrbitMark size={28} />
               <span className="font-display text-[19px] font-bold tracking-tight">orbit</span>
+              {snap!.server.mode === 'local' && (
+                <span
+                  className="rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300"
+                  title="Offline demo: replies are pre-written, not AI"
+                >
+                  demo
+                </span>
+              )}
             </Link>
             <div className="flex items-center gap-2">
               <EnergyPill energy={snap!.energy} />
@@ -244,9 +252,28 @@ export function Shell({ children }: { children: ReactNode }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 px-1 text-[11px] text-[#4f4f5f]">
-            <LiveDot />
-            {snap!.server.mode === 'local' ? 'offline demo' : `live · ${snap!.server.model}`}
+          <div
+            className="flex items-center gap-2 px-1 text-[11px]"
+            title={aiState(snap!.server).detail}
+          >
+            <LiveDot
+              className={aiState(snap!.server).tone === 'emerald' ? '' : 'opacity-60'}
+            />
+            <span
+              className={cn(
+                aiState(snap!.server).tone === 'rose' && 'text-rose-400',
+                aiState(snap!.server).tone === 'amber' && 'text-amber-400/80',
+                aiState(snap!.server).tone === 'emerald' && 'text-[#4f4f5f]',
+              )}
+            >
+              {aiState(snap!.server).tone === 'emerald'
+                ? `live · ${snap!.server.model}`
+                : aiState(snap!.server).tone === 'rose'
+                  ? 'ai error — scripted replies'
+                  : aiState(snap!.server).label === 'demo'
+                    ? 'offline demo — scripted replies'
+                    : 'ai off — scripted replies'}
+            </span>
           </div>
         </aside>
       </div>

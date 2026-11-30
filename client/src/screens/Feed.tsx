@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { Flame, RefreshCw, Sparkles } from 'lucide-react';
 import { useStore } from '../store';
 import { EnergyCard } from '../components/EnergyMeter';
 import { Composer } from '../components/Composer';
@@ -78,6 +78,7 @@ export function Feed() {
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Morning' : hour < 18 ? 'Afternoon' : 'Tonight';
+  const target = snap!.targets[me.username];
 
   return (
     <div className="pb-6">
@@ -107,6 +108,34 @@ export function Feed() {
         </p>
       </div>
 
+      {target && (
+        <div className="mx-3 mt-3 animate-fade-up overflow-hidden rounded-2xl border border-rose-500/30 bg-gradient-to-br from-rose-500/[0.13] to-orange-500/[0.05] p-4">
+          <div className="flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.16em] text-rose-300">
+            <Flame className="h-3.5 w-3.5" /> noah turned on you
+          </div>
+          <p className="mt-1.5 text-[13.5px] font-medium leading-snug text-rose-50">
+            He saw you backing John. Now the room is laughing at you too.
+          </p>
+          <div className="mt-3 flex items-center gap-2.5">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/40">
+              <div
+                className="h-full rounded-full bg-rose-400 transition-[width] duration-700"
+                style={{ width: `${Math.max(4, Math.min(100, (target.heat / 3) * 100))}%` }}
+              />
+            </div>
+            <span className="text-[10.5px] font-semibold text-rose-200">
+              {target.defenders
+                ? `${target.defenders} had your back`
+                : 'nobody yet'}
+            </span>
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-rose-200/70">
+            The pressure drops when classmates defend you — in the comments or in a DM. Staying quiet keeps
+            it on you.
+          </p>
+        </div>
+      )}
+
       <div className="px-3 pt-3 xl:hidden">
         <EnergyCard energy={snap!.energy} reason={snap!.lastReason} dense />
       </div>
@@ -135,7 +164,13 @@ export function Feed() {
           ))}
           <span className="ml-auto flex items-center gap-1.5 pr-4 text-[10.5px] font-medium text-[#4f4f5f]">
             <Sparkles className="h-3 w-3" />
-            {snap!.server.mode === 'local' ? 'demo' : 'live'}
+            {snap!.server.mode === 'local'
+              ? 'demo'
+              : snap!.server.ok === false
+                ? 'scripted'
+                : snap!.server.ai
+                  ? 'live'
+                  : 'scripted'}
           </span>
         </div>
       </div>

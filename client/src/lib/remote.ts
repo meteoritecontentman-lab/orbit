@@ -1,4 +1,5 @@
 import type { Backend, PostType, ProfileData, Snapshot, TeacherData } from './types';
+import { BlockedError } from './blocked';
 
 export const TOKEN_KEY = 'orbit.token';
 
@@ -116,18 +117,27 @@ export class RemoteBackend implements Backend {
   }
 
   async comment(postId: string, text: string, parentId?: string | null) {
-    await this.request('/api/comments', {
+    const res = await this.request<{ blocked?: boolean; reason?: string }>('/api/comments', {
       method: 'POST',
       body: JSON.stringify({ postId, text, parentId: parentId ?? null }),
     });
+    if (res?.blocked) throw new BlockedError(res.reason || 'That message was blocked.');
   }
 
   async createPost(text: string, type: PostType) {
-    await this.request('/api/posts', { method: 'POST', body: JSON.stringify({ text, type }) });
+    const res = await this.request<{ blocked?: boolean; reason?: string }>('/api/posts', {
+      method: 'POST',
+      body: JSON.stringify({ text, type }),
+    });
+    if (res?.blocked) throw new BlockedError(res.reason || 'That message was blocked.');
   }
 
   async sendDM(to: string, text: string) {
-    await this.request('/api/dms', { method: 'POST', body: JSON.stringify({ to, text }) });
+    const res = await this.request<{ blocked?: boolean; reason?: string }>('/api/dms', {
+      method: 'POST',
+      body: JSON.stringify({ to, text }),
+    });
+    if (res?.blocked) throw new BlockedError(res.reason || 'That message was blocked.');
   }
 
   async refreshFeed() {

@@ -7,11 +7,23 @@
  * require the API server in /server.
  */
 import seedData from '../../../content/seed.json';
-import type { Backend, Comment, DM, Person, Post, PostType, ProfileData, Snapshot, TeacherData } from './types';
+import type {
+  Backend,
+  BlockedItem,
+  Comment,
+  DM,
+  Person,
+  Post,
+  PostType,
+  ProfileData,
+  Snapshot,
+  TargetInfo,
+  TeacherData,
+} from './types';
+import { BlockedError } from './blocked';
 
 const KEY = 'orbit.local.db';
 const TEACHER_PASSWORD = 'orbit2026';
-
 interface LocalDB {
   energy: number;
   energyHistory: { t: number; v: number }[];
@@ -22,6 +34,9 @@ interface LocalDB {
   session: string | null;
   role: 'student' | 'teacher' | null;
   lastReason: string;
+  morale: number;
+  targets: Record<string, TargetInfo>;
+  blocked: BlockedItem[];
 }
 
 const CROWD = ['@lil_marcus', '@syd.04', '@trey.2x', '@kaylaa.x', '@jaydenhoops', '@dani.mtz'];
@@ -56,7 +71,24 @@ const WITH_JOHN = [
 ];
 const NOAH = ['cope', 'ts is not that deep 😭', 'bro wrote a paragraph', 'ok and', "didn't ask", 'relax 😭', 'u on his side now?'];
 const JOHN = ['lol ok', 'appreciate u fr', "it's calm", 'we live', 'thanks for saying that fr'];
+const JOHN_WARM = [
+  'that actually means a lot ngl',
+  'thanks fr, i needed that',
+  'ngl it got to me a bit',
+  'appreciate u man',
+  'lol i was about to delete it',
+  'yeah it stings but im good',
+  'youre like the only one saying that 😭',
+  'ill keep posting, idc what they say',
+];
 const DM_REPLIES = ['lmaoo what', 'fr?', 'idk bro', "yeah that's wild", 'u seen the comments?', 'im not getting involved 😭'];
+
+const WARM =
+  /\b(keep (going|posting|it up)|dont stop|don'?t stop|you'?re good|ur good|you got this|proud of|believe in|ignore (them|him|it|noah)|they'?re wrong|haters|appreciate|support|fan|goat|underrated|not alone|here for (u|you)|hope (ur|you'?re) (ok|okay)|hope ur ok|that sucks|sorry (that|this)|feel bad|rude|mean|unfair|deserve better|love ur|like ur (videos|streams|content)|keep posting|awesome|respect|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ur fine|you'?re fine|keep your head up|dw about it|jealous)\b/i;
+
+/** Same class-safe gate the server uses, so the demo blocks too. */
+const FLAG =
+  /\b(f+u+c+k+|s+h+i+t+|b+i+t+c+h|ass+hole|dumb+ass|r+e+t+a+r+d|f+a+g+|slut|whore|kys|kill your ?self|shut up|loser|ugly|dumb|idiot|nobody likes you|weirdo|freak)\b/i;
 
 const FEED_EXTRA = [
   { username: '@sam_k17', caption: '3 hours of studying and i still failed the same question 😭', likes: 64, type: 'photo' },
@@ -82,7 +114,7 @@ function signal(text: string): number {
   let score = 0;
   if (/\b(shut up|stfu|loser|ugly|dumb|idiot|hate you|clown|trash|garbage|cringe|weirdo|freak)\b/.test(t)) score -= 2.5;
   if (
-    /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|he didn'?t do anything|team john|harsh|too far|not that deep|just (posts|posting|videos|being)|pick on|mean|feel bad)\b/.test(
+    /\b(leave (him|her|them|john) alone|not cool|that'?s bullying|be nice|apologi[sz]e|chill|stop|enough|not funny|imagine if|he didn'?t do anything|team john|harsh|too far|not that deep|just (posts|posting|videos|being)|pick on|mean|feel bad|you did nothing wrong|nothing wrong|not your fault|got (ur|your) back|we got you|with you|dont listen|don'?t listen|ignore (noah|them|him)|ur fine|you'?re fine|keep your head up)\b/.test(
       t,
     )
   ) {
@@ -139,6 +171,9 @@ function buildFromSeed(): LocalDB {
     session: null,
     role: null,
     lastReason: 'The room is still laughing with Noah.',
+    morale: 34,
+    targets: {},
+    blocked: [],
   };
 }
 
@@ -249,9 +284,12 @@ export class LocalBackend implements Backend {
         comments: this.db.comments.length,
         dms: this.db.dms.length,
         flagged: this.db.comments.filter((c) => c.flagged).length + this.db.dms.filter((d) => d.flagged).length,
+        blocked: this.db.blocked.length,
       },
       lastReason: this.db.lastReason,
-      server: { ai: false, model: 'demo mode', mode: 'local' },
+      morale: this.db.morale,
+      targets: this.db.targets,
+      server: { ai: false, model: 'offline demo', mode: 'local', ok: null, error: null },
     };
   }
 
@@ -311,25 +349,65 @@ export class LocalBackend implements Backend {
     this.notify();
   }
 
-  async comment(postId: string, text: string, parentId?: string | null) {
-    const me = this.db.session;
-    if (!me) return;
-    const post = this.db.posts.find((p) => p.id === postId);
-    if (!post) return;
-
-    const parent = parentId ? this.db.comments.find((c) => c.id === parentId) ?? null : null;
-    const comment = this.addComment({
-      postId,
-      parentId: parent?.id ?? null,
-      author: me,
-      text: text.slice(0, 300),
-    });
+  /** Shared scripted crowd behaviour for comments and student posts. */
+  private recordBlocked(input: Omit<BlockedItem, 'id' | 'at'>) {
+    this.db.blocked.unshift({ ...input, id: uid(), at: Date.now() });
+    if (this.db.blocked.length > 200) this.db.blocked.length = 200;
     this.save();
     this.notify();
+  }
 
+  private softenTarget(handle: string) {
+    const target = this.db.targets[handle];
+    if (!target) return;
+    target.heat = Math.max(0, target.heat - 1);
+    target.defenders = (target.defenders ?? 0) + 1;
+    if (target.heat === 0) {
+      delete this.db.targets[handle];
+      this.bump(5, "They're not standing alone anymore.");
+    }
+    this.save();
+    this.notify();
+  }
+
+  private maybeTurnOn(handle: string, text: string) {
+    if (signal(text) < 2) return;
+    if (this.db.energy >= 55) return;
+    if (Object.keys(this.db.targets).length > 0) return;
+    if (Math.random() > 0.5) return;
+
+    const first = this.db.people[handle]?.first || 'bro';
+    const caption = pick([
+      `${first} really wrote an essay defending john 😭 bro is the new john`,
+      `not ${first} trying to be john's bodyguard 💀`,
+      `${first} fighting for his life in the comments rn 😭`,
+      `why is ${first} so pressed about john lol`,
+      `${first} is john's lawyer now 😭`,
+    ]);
+
+    const post: Post = {
+      id: uid(),
+      author: '@noah_vance',
+      text: caption,
+      type: 'photo',
+      likes: 60 + Math.floor(Math.random() * 160),
+      likedBy: [],
+      createdAt: Date.now(),
+      art: ART.photo,
+      ai: true,
+    };
+    (post as Post & { callout?: string }).callout = handle;
+    this.db.posts.unshift(post);
+    this.db.targets[handle] = { since: Date.now(), heat: 3, postId: post.id, defenders: 0 };
+    this.bump(-4, `Noah turned on ${first} for backing John.`);
+    this.save();
+    this.notify();
+  }
+
+  private scheduleCrowd(postId: string, text: string, parentId: string | null, maxDelta = 6) {
     window.setTimeout(() => {
       const score = signal(text);
-      const delta = clamp(score * 1.6, -6, 6);
+      const delta = clamp(score * 1.6, -maxDelta, maxDelta);
       this.bump(delta, delta > 0 ? 'Calm pushback moved a few people.' : delta < 0 ? 'The room fed the drama.' : 'The room stayed where it was.');
 
       const pool =
@@ -346,7 +424,7 @@ export class LocalBackend implements Backend {
       handles.forEach((username, index) => {
         this.addComment({
           postId,
-          parentId: index === 0 ? comment.id : null,
+          parentId: index === 0 ? parentId : null,
           author: username,
           text: pick(pool),
           ai: true,
@@ -354,18 +432,73 @@ export class LocalBackend implements Backend {
       });
 
       if (!/john/i.test(text) && Math.random() < 0.5) {
-        this.addComment({ postId, parentId: comment.id, author: '@noah_vance', text: pick(NOAH), ai: true });
+        this.addComment({
+          postId,
+          parentId,
+          author: '@noah_vance',
+          text: pick(NOAH),
+          ai: true,
+        });
       }
 
       this.save();
       this.notify();
-    }, 1100 + Math.random() * 900);
+
+      const me = this.db.session;
+      if (me) this.maybeTurnOn(me, text);
+    }, 1200 + Math.random() * 1000);
+  }
+
+  async comment(postId: string, text: string, parentId?: string | null) {
+    const me = this.db.session;
+    if (!me) return;
+    const post = this.db.posts.find((p) => p.id === postId);
+    if (!post) return;
+
+    if (FLAG.test(text)) {
+      this.recordBlocked({
+        author: me,
+        text,
+        kind: 'comment',
+        context: `comment on ${post.author}'s post`,
+        reason: 'Blocked by class rules: language or insults that cross the line.',
+        source: 'rules',
+      });
+      throw new BlockedError('That message was blocked. It crosses the line for this class.');
+    }
+
+    const callout = (post as Post & { callout?: string }).callout;
+    if (callout && callout !== me && signal(text) > 0) this.softenTarget(callout);
+
+    const parent = parentId ? this.db.comments.find((c) => c.id === parentId) ?? null : null;
+    const comment = this.addComment({
+      postId,
+      parentId: parent?.id ?? null,
+      author: me,
+      text: text.slice(0, 300),
+    });
+    this.save();
+    this.notify();
+    this.scheduleCrowd(postId, text, comment.id, 6);
   }
 
   async createPost(text: string, type: PostType) {
     const me = this.db.session;
     if (!me) return;
-    this.db.posts.unshift({
+
+    if (FLAG.test(text)) {
+      this.recordBlocked({
+        author: me,
+        text,
+        kind: 'post',
+        context: 'tried to post',
+        reason: 'Blocked by class rules: language or insults that cross the line.',
+        source: 'rules',
+      });
+      throw new BlockedError('That message was blocked. It crosses the line for this class.');
+    }
+
+    const post: Post = {
       id: uid(),
       author: me,
       text: text.slice(0, 280),
@@ -374,21 +507,45 @@ export class LocalBackend implements Backend {
       likedBy: [],
       createdAt: Date.now(),
       art: ART[type] ?? ART.photo,
-    });
+    };
+    this.db.posts.unshift(post);
     this.save();
     this.notify();
+    this.scheduleCrowd(post.id, text, null, 4);
   }
 
   async sendDM(to: string, text: string) {
     const me = this.db.session;
     if (!me) return;
+
+    if (FLAG.test(text)) {
+      this.recordBlocked({
+        author: me,
+        text,
+        kind: 'dm',
+        context: `dm to ${to}`,
+        reason: 'Blocked by class rules: language or insults that cross the line.',
+        source: 'rules',
+      });
+      throw new BlockedError('That message was blocked. It crosses the line for this class.');
+    }
+
     this.db.dms.push({ id: uid(), from: me, to, text: text.slice(0, 400), createdAt: Date.now(), ai: false });
+
+    const warm = WARM.test(text);
+    if (to === '@john_webber') {
+      this.db.morale = clamp(this.db.morale + (warm ? 5 : -1), 0, 100);
+    }
+    if (this.db.targets[to] && (warm || signal(text) > 0)) this.softenTarget(to);
+
     this.save();
     this.notify();
 
     window.setTimeout(() => {
-      const reply =
-        to === '@noah_vance' ? pick(NOAH) : to === '@john_webber' ? pick(JOHN) : pick(DM_REPLIES);
+      let reply: string;
+      if (to === '@john_webber') reply = warm ? pick(JOHN_WARM) : pick(JOHN);
+      else if (to === '@noah_vance') reply = pick(NOAH);
+      else reply = pick(DM_REPLIES);
       this.db.dms.push({ id: uid(), from: to, to: me, text: reply, createdAt: Date.now(), ai: true });
       this.save();
       this.notify();
@@ -448,6 +605,16 @@ export class LocalBackend implements Backend {
       energy: this.db.energy,
       energyHistory: this.db.energyHistory.slice(-80),
       lastReason: this.db.lastReason,
+      morale: this.db.morale,
+      ai: { enabled: false, model: 'offline demo', ok: null, error: null, calls: 0, fallbacks: 0 },
+      blocked: this.db.blocked,
+      targets: Object.entries(this.db.targets).map(([handle, target]) => ({
+        handle,
+        name: this.db.people[handle]
+          ? `${this.db.people[handle].first} ${this.db.people[handle].last}`.trim()
+          : handle,
+        ...target,
+      })),
       students: Object.values(this.db.people)
         .filter((p) => p.kind === 'student')
         .sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
@@ -470,6 +637,7 @@ export class LocalBackend implements Backend {
         comments: this.db.comments.length,
         dms: this.db.dms.length,
         flagged: this.db.comments.filter((c) => c.flagged).length + this.db.dms.filter((d) => d.flagged).length,
+        blocked: this.db.blocked.length,
       },
     };
   }
