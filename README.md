@@ -42,10 +42,12 @@ Requires **Node 18+** (Node 20 recommended).
 ```bash
 cd orbit
 npm run setup          # installs /server and /client
-npm run dev            # starts the API (8787) and the web app (5173)
+npm run dev            # starts the API (8790) and the web app (5180)
 ```
 
-Open **http://localhost:5173**. The teacher console is at **http://localhost:5173/#/teacher**.
+Open **http://localhost:5180**. The teacher console is at **http://localhost:5180/#/teacher**.
+
+> Ports in use by something else? Run `ORBIT_WEB_PORT=5200 ORBIT_API=http://localhost:8800 PORT=8800 npm run dev`, or change `PORT` in `server/.env` and `ORBIT_API` to match.
 
 ### 1. Add your DeepSeek key
 
@@ -81,7 +83,7 @@ One laptop hosts everything; students' phones join over the school wifi.
 ```bash
 npm run setup
 npm run build          # builds the client
-npm run start          # one server on :8787 serving the app + the API
+npm run start          # one server on :8790 serving the app + the API
 ```
 
 Find the laptop's LAN IP:
@@ -92,7 +94,7 @@ hostname -I                   # Linux
 ipconfig                      # Windows
 ```
 
-Students open `http://192.168.x.x:8787` (or scan a QR code of that URL). Everyone shares one room, one meter, one teacher console. No internet required except the DeepSeek API call.
+Students open `http://192.168.x.x:8790` (or scan a QR code of that URL). Everyone shares one room, one meter, one teacher console. No internet required except the DeepSeek API call.
 
 > If the laptop firewall blocks the port, allow Node for incoming connections, or pick another port with `PORT=9000 npm run start`.
 
@@ -202,7 +204,7 @@ Sessions are in memory only — if the API restarts, students rejoin with the sa
 
 | Key | Default | Notes |
 |---|---|---|
-| `PORT` | `8787` | API + static app |
+| `PORT` | `8790` | API + static app |
 | `DEEPSEEK_API_KEY` | — | **required** for AI |
 | `DEEPSEEK_MODEL` | `deepseek-flash` | falls back to `deepseek-chat` if unknown |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI-compatible endpoint |
@@ -265,7 +267,7 @@ GET  /api/health
 
 | Symptom | Fix |
 |---|---|
-| `Port 8787 already in use` | `PORT=9000 npm run start` (and `ORBIT_API=http://localhost:9000 npm run dev` for the Vite proxy) |
+| `Port 8790 already in use` | `PORT=9000 npm run start`, or for dev `ORBIT_API=http://localhost:9000 PORT=9000 npm run dev`. Pick any free ports for `ORBIT_WEB_PORT` / `ORBIT_API`. |
 | Join screen says **offline demo** | The client couldn't reach `/api/health`. Is the API running? On Pages, connect a server from the **Server** panel. |
 | `npm run test:ai` says key missing | Put `.env` in `server/`, not the repo root. |
 | AI replies are generic | That's the fallback. Check the server log: `[ai] HTTP 401` means a bad key; `rate limit` means you hit the local bucket. |

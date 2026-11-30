@@ -7,13 +7,15 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   server: {
-    port: 5173,
+    // 5173/8787 are often taken by other local tools (Atom, etc.).
+    port: Number(process.env.ORBIT_WEB_PORT || 5180),
+    strictPort: false,
     host: true,
     // content/seed.json lives outside the client root (shared with the API).
     fs: { allow: ['..'] },
     proxy: {
       '/api': {
-        target: process.env.ORBIT_API || 'http://localhost:8787',
+        target: process.env.ORBIT_API || 'http://localhost:8790',
         changeOrigin: true,
       },
     },

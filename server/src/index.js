@@ -17,7 +17,7 @@ import { makeSeed } from './seed.js';
 import { clean, cleanName, isFlagged } from './moderation.js';
 import { reactToMessage, generateFeedPosts, aiStatus } from './ai.js';
 
-const PORT = Number(process.env.PORT || 8787);
+const PORT = Number(process.env.PORT || 8790);
 const TEACHER_PASSWORD = process.env.TEACHER_PASSWORD || 'orbit2026';
 const RESERVED = new Set(['@noah_vance', '@john_webber', '@teacher']);
 
