@@ -1,0 +1,18 @@
+{
+  "name": "orbit",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Orbit — a fake social platform for a Grade 9 cyberbullying discussion.",
+  "scripts": {
+    "setup": "npm install --no-audit --no-fund && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n api,web -c magenta,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:api": "npm --prefix server run dev",
+    "dev:web": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "test:ai": "npm --prefix server run test:ai"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.1"
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "energy": 22,
+  "people": [
+    {
+      "username": "@noah_vance",
+      "first": "Noah",
+      "last": "Vance",
+      "kind": "cast",
+      "bio": "just here for the jokes 😐 dm me if u want (i wont reply)"
+    },
+    {
+      "username": "@john_webber",
+      "first": "John",
+      "last": "Webber",
+      "kind": "cast",
+      "bio": "videos + streams. minecraft, mario kart, whatever. live most nights 🎮"
+    },
+    {
+      "username": "@lil_marcus",
+      "first": "Marcus",
+      "last": "Bell",
+      "kind": "cast",
+      "bio": "point guard. 2k is life 🏀"
+    },
+    {
+      "username": "@syd.04",
+      "first": "Sydney",
+      "last": "Cole",
+      "kind": "cast",
+      "bio": "3 coffees deep by 10am"
+    },
+    {
+      "username": "@trey.2x",
+      "first": "Trey",
+      "last": "Whitfield",
+      "kind": "cast",
+      "bio": "sneakers + snacks"
+    },
+    {
+      "username": "@kaylaa.x",
+      "first": "Kayla",
+      "last": "Ortiz",
+      "kind": "cast",
+      "bio": "chem is ruining my life"
+    },
+    {
+      "username": "@jaydenhoops",
+      "first": "Jayden",
+      "last": "Brooks",
+      "kind": "cast",
+      "bio": "hoops 24/7"
+    },
+    {
+      "username": "@dani.mtz",
+      "first": "Daniela",
+      "last": "Martinez",
+      "kind": "cast",
+      "bio": "i draw sometimes"
+    }
+  ],
+  "posts": [
+    {
+      "author": "@noah_vance",
+      "text": "john posted another \"day in my life\" vlog. 4 views. 3 of them were him 💀",
+      "type": "video",
+      "likes": 231,
+      "minutesAgo": 96,
+      "art": { "emoji": "🎬", "from": "#2b1b45", "to": "#0b0a14" }
+    },
+    {
+      "author": "@noah_vance",
+      "text": "bro streams minecraft to 2 viewers and calls it a career 😭 ts not it",
+      "type": "stream",
+      "likes": 187,
+      "minutesAgo": 302,
+      "art": { "emoji": "🟩", "from": "#10331f", "to": "#08130c" }
+    },
+    {
+      "author": "@noah_vance",
+      "text": "put john's motivational video on and the whole class fell asleep. negative aura 🥀",
+      "type": "video",
+      "likes": 142,
+      "minutesAgo": 1180,
+      "art": { "emoji": "🌙", "from": "#1a1a2e", "to": "#08080f" }
+    },
+    {
+      "author": "@john_webber",
+      "text": "going live at 7. mario kart + just chatting. no pressure 🎮",
+      "type": "stream",
+      "likes": 41,
+      "minutesAgo": 42,
+      "art": { "emoji": "🏁", "from": "#132a3f", "to": "#081018" }
+    },
+    {
+      "author": "@kaylaa.x",
+      "text": "chem lab today was actual chaos 😭",
+      "type": "video",
+      "likes": 88,
+      "minutesAgo": 210,
+      "art": { "emoji": "🧪", "from": "#3a1030", "to": "#12060f" }
+    },
+    {
+      "author": "@trey.2x",
+      "text": "new kicks finally came in 🥶",
+      "type": "photo",
+      "likes": 73,
+      "minutesAgo": 430,
+      "art": { "emoji": "👟", "from": "#3a2a0e", "to": "#120d04" }
+    }
+  ],
+  "comments": [
+    { "post": 0, "author": "@lil_marcus", "text": "😭😭😭 bro did not have to do him like that", "minutesAgo": 92 },
+    { "post": 0, "author": "@syd.04", "text": "4 views is actually insane", "minutesAgo": 88 },
+    { "post": 0, "author": "@trey.2x", "text": "ngl ts kinda funny", "minutesAgo": 80 },
+    { "post": 0, "author": "@kaylaa.x", "text": "i lowkey feel bad for him tho", "minutesAgo": 64, "replyTo": 2 },
+    { "post": 0, "author": "@jaydenhoops", "text": "bro cooked him fr", "minutesAgo": 58 },
+    { "post": 1, "author": "@trey.2x", "text": "2 viewers is wild 💀", "minutesAgo": 280 },
+    { "post": 1, "author": "@dani.mtz", "text": "he was live for like 3 hours too 😭", "minutesAgo": 244 },
+    { "post": 3, "author": "@kaylaa.x", "text": "ill be there 🫡", "minutesAgo": 38 },
+    { "post": 3, "author": "@lil_marcus", "text": "what time", "minutesAgo": 20 },
+    { "post": 4, "author": "@syd.04", "text": "we almost set the sink on fire", "minutesAgo": 190 }
+  ]
+}

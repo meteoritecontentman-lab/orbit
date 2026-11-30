@@ -1,0 +1,164 @@
+import type { Backend, PostType, ProfileData, Snapshot, TeacherData } from './types';
+
+export const TOKEN_KEY = 'orbit.token';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public code?: string,
+    public status?: number,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+const FRIENDLY: Record<string, string> = {
+  join_required: 'Your session ended — join again.',
+  students_only: "Teachers can't post or comment.",
+  teacher_only: 'Teacher login required.',
+  teacher_login_required: 'Teacher login required.',
+  post_not_found: 'That post is gone.',
+  person_not_found: "That account doesn't exist.",
+  not_found: 'Not found.',
+  server_error: 'The class server hiccuped. Try again.',
+};
+
+function messageFor(data: any, status: number): string {
+  const code = typeof data?.error === 'string' ? data.error : undefined;
+  if (code && FRIENDLY[code]) return FRIENDLY[code];
+  if (code && /\s/.test(code)) return code;
+  if (status === 429) return 'Slow down a sec — try again in a minute.';
+  if (status === 401) return 'Your session ended — join again.';
+  if (status === 403) return "You don't have access to that.";
+  return 'Something went wrong. Try again.';
+}
+
+export class RemoteBackend implements Backend {
+  mode = 'server' as const;
+  base: string;
+
+  constructor(base: string) {
+    this.base = base.replace(/\/+$/, '');
+  }
+
+  private get token() {
+    return localStorage.getItem(TOKEN_KEY);
+  }
+
+  private url(path: string) {
+    return `${this.base}${path}`;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set('content-type', 'application/json');
+    const token = this.token;
+    if (token) headers.set('authorization', `Bearer ${token}`);
+
+    let res: Response;
+    try {
+      res = await fetch(this.url(path), { ...init, headers });
+    } catch {
+      throw new ApiError("Can't reach the class server. Ask your teacher for the link.", 'offline');
+    }
+
+    const text = await res.text();
+    let data: any = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) localStorage.removeItem(TOKEN_KEY);
+      throw new ApiError(messageFor(data, res.status), data?.error, res.status);
+    }
+    return data as T;
+  }
+
+  state() {
+    return this.request<Snapshot>('/api/state');
+  }
+
+  join(first: string, last: string) {
+    return this.request<{ token: string; person: any }>('/api/join', {
+      method: 'POST',
+      body: JSON.stringify({ first, last }),
+    }).then((res) => {
+      localStorage.setItem(TOKEN_KEY, res.token);
+      return res;
+    });
+  }
+
+  teacherLogin(password: string) {
+    return this.request<{ token: string; person: any }>('/api/teacher/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }).then((res) => {
+      localStorage.setItem(TOKEN_KEY, res.token);
+      return res;
+    });
+  }
+
+  async logout() {
+    try {
+      await this.request('/api/logout', { method: 'POST' });
+    } catch {
+      /* best effort */
+    }
+    localStorage.removeItem(TOKEN_KEY);
+  }
+
+  async like(postId: string) {
+    await this.request(`/api/posts/${postId}/like`, { method: 'POST' });
+  }
+
+  async comment(postId: string, text: string, parentId?: string | null) {
+    await this.request('/api/comments', {
+      method: 'POST',
+      body: JSON.stringify({ postId, text, parentId: parentId ?? null }),
+    });
+  }
+
+  async createPost(text: string, type: PostType) {
+    await this.request('/api/posts', { method: 'POST', body: JSON.stringify({ text, type }) });
+  }
+
+  async sendDM(to: string, text: string) {
+    await this.request('/api/dms', { method: 'POST', body: JSON.stringify({ to, text }) });
+  }
+
+  async refreshFeed() {
+    await this.request('/api/feed/refresh', { method: 'POST' });
+  }
+
+  profile(username: string) {
+    return this.request<ProfileData>(`/api/profile/${encodeURIComponent(username)}`);
+  }
+
+  subscribe(onChange: () => void): () => void {
+    const token = this.token;
+    const src = new EventSource(`${this.url('/api/stream')}${token ? `?token=${token}` : ''}`);
+    src.onmessage = () => onChange();
+    // EventSource reconnects on its own; errors are non-fatal.
+    return () => src.close();
+  }
+
+  teacherOverview() {
+    return this.request<TeacherData>('/api/teacher/overview');
+  }
+
+  async setEnergy(value: number) {
+    await this.request('/api/teacher/energy', { method: 'POST', body: JSON.stringify({ value }) });
+  }
+
+  async reset(scope: 'activity' | 'all') {
+    await this.request('/api/teacher/reset', { method: 'POST', body: JSON.stringify({ scope }) });
+  }
+
+  async clearFlag(id: string, kind: 'comment' | 'dm') {
+    await this.request('/api/teacher/unflag', { method: 'POST', body: JSON.stringify({ id, kind }) });
+  }
+}
