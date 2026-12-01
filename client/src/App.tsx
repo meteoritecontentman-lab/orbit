@@ -7,7 +7,6 @@ import { Feed } from './screens/Feed';
 import { PostDetail } from './screens/PostDetail';
 import { Messages } from './screens/Messages';
 import { Profile } from './screens/Profile';
-import { Teacher } from './screens/Teacher';
 
 function BootSplash() {
   return (
@@ -24,7 +23,6 @@ function BootSplash() {
 
 function StudentLayout() {
   const { snap } = useStore();
-  if (snap?.role === 'teacher') return <Navigate to="/teacher" replace />;
   if (!snap?.me) return <Join />;
   return (
     <Shell>
@@ -40,7 +38,6 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/teacher" element={<Teacher />} />
       <Route element={<StudentLayout />}>
         <Route path="/" element={<Feed />} />
         <Route path="/p/:id" element={<PostDetail />} />

@@ -1,4 +1,4 @@
-import type { Backend, PostType, ProfileData, Snapshot, TeacherData } from './types';
+import type { Backend, PostType, ProfileData, Snapshot } from './types';
 import { BlockedError } from './blocked';
 
 export const TOKEN_KEY = 'orbit.token';
@@ -16,9 +16,6 @@ export class ApiError extends Error {
 
 const FRIENDLY: Record<string, string> = {
   join_required: 'Your session ended — join again.',
-  students_only: "Teachers can't post or comment.",
-  teacher_only: 'Teacher login required.',
-  teacher_login_required: 'Teacher login required.',
   post_not_found: 'That post is gone.',
   person_not_found: "That account doesn't exist.",
   not_found: 'Not found.',
@@ -93,16 +90,6 @@ export class RemoteBackend implements Backend {
     });
   }
 
-  teacherLogin(password: string) {
-    return this.request<{ token: string; person: any }>('/api/teacher/login', {
-      method: 'POST',
-      body: JSON.stringify({ password }),
-    }).then((res) => {
-      localStorage.setItem(TOKEN_KEY, res.token);
-      return res;
-    });
-  }
-
   async logout() {
     try {
       await this.request('/api/logout', { method: 'POST' });
@@ -156,23 +143,4 @@ export class RemoteBackend implements Backend {
     return () => src.close();
   }
 
-  teacherOverview() {
-    return this.request<TeacherData>('/api/teacher/overview');
-  }
-
-  async setEnergy(value: number) {
-    await this.request('/api/teacher/energy', { method: 'POST', body: JSON.stringify({ value }) });
-  }
-
-  async reset(scope: 'activity' | 'all') {
-    await this.request('/api/teacher/reset', { method: 'POST', body: JSON.stringify({ scope }) });
-  }
-
-  async clearFlag(id: string, kind: 'comment' | 'dm') {
-    await this.request('/api/teacher/unflag', { method: 'POST', body: JSON.stringify({ id, kind }) });
-  }
-
-  async deleteEntry(kind: 'comment' | 'dm' | 'post' | 'blocked', id: string) {
-    await this.request('/api/teacher/delete', { method: 'POST', body: JSON.stringify({ kind, id }) });
-  }
 }

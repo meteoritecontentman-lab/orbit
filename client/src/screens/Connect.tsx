@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ArrowRight, KeyRound, Loader2, Server, Shield, WifiOff } from 'lucide-react';
 import { useStore } from '../store';
 import { OrbitMark } from '../components/Shell';
@@ -130,7 +129,7 @@ export function Connect() {
               Connect the class server
             </div>
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#7c7c90]">
-              One shared room for every phone: same feed, same energy meter, one teacher console.
+              One shared room for every phone: same feed, same energy meter, same conversation.
             </p>
             <div className="mt-3 flex gap-2">
               <input
@@ -158,9 +157,6 @@ export function Connect() {
           </p>
         </div>
 
-        <Link to="/teacher" className="mt-4 block text-center text-[11px] text-[#4f4f5f] hover:text-[#8a8a9c]">
-          teacher console
-        </Link>
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
  *
  * The API key lives only here, on the server. Every AI call is normalised and
  * length-capped. There is no scripted fallback: if the model fails, nothing is
- * posted and the failure is surfaced to the teacher.
+ * posted and the failure is surfaced in the app.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +30,7 @@ export const SYSTEM_PROMPT = fs.readFileSync(
 ).trimEnd();
 
 /**
- * Live diagnostics for the teacher console and the join screen.
+ * Live diagnostics for the join screen and sidebar.
  * `ok` is the result of the most recent real API call, so a broken key or an
  * empty balance is visible instead of silently falling back to scripted lines.
  */

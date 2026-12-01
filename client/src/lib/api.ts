@@ -20,7 +20,7 @@ export function getSavedServer(): string {
   }
 }
 
-/** A server typed in by the teacher wins; otherwise the deployed default. */
+/** A server typed in by the room's host wins; otherwise the deployed default. */
 export function getServerUrl(): string {
   return getSavedServer() || ENV_URL;
 }
@@ -72,7 +72,7 @@ async function reachable(base: string): Promise<boolean> {
  * Choose a backend:
  *  1. An explicit class-server URL (or the deployed default) — shared room.
  *  2. Same-origin API — shared room.
- *  3. The teacher's own DeepSeek key on this device — real AI, single device.
+ *  3. The host's own DeepSeek key on this device — real AI, single device.
  *  4. Nothing → the connect screen. There is no scripted fallback any more.
  */
 export async function getBackend(force = false): Promise<Backend | null> {
@@ -117,7 +117,7 @@ export async function connectServer(input: string): Promise<Backend> {
   return backend;
 }
 
-/** Solo mode: real DeepSeek calls from this browser with the teacher's key. */
+/** Solo mode: real DeepSeek calls from this browser with your own key. */
 export function connectSoloKey(key: string): Backend {
   const trimmed = key.trim();
   if (!/^sk-[a-zA-Z0-9]{20,}$/.test(trimmed)) {

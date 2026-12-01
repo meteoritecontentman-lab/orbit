@@ -18,8 +18,7 @@ import { clean, cleanName, energySignal, isFlagged, isWarm } from './moderation.
 import { reactToMessage, generateFeedPosts, generateCalloutPost, aiStatus } from './ai.js';
 
 const PORT = Number(process.env.PORT || 8790);
-const TEACHER_PASSWORD = process.env.TEACHER_PASSWORD || 'orbit2026';
-const RESERVED = new Set(['@noah_vance', '@john_webber', '@teacher']);
+const RESERVED = new Set(['@noah_vance', '@john_webber']);
 
 const store = createStore(makeSeed);
 const state = store.state;
@@ -90,7 +89,6 @@ function currentUser(req) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.query.token;
   const session = token ? store.sessions.get(String(token)) : null;
   if (!session) return null;
-  if (session.role === 'teacher') return { username: '@teacher', role: 'teacher' };
   return { username: session.username, role: 'student' };
 }
 
@@ -102,12 +100,6 @@ app.use((req, _res, next) => {
 const requireStudent = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'join_required' });
   if (req.user.role !== 'student') return res.status(403).json({ error: 'students_only' });
-  next();
-};
-
-const requireTeacher = (req, res, next) => {
-  if (!req.user) return res.status(401).json({ error: 'teacher_login_required' });
-  if (req.user.role !== 'teacher') return res.status(403).json({ error: 'teacher_only' });
   next();
 };
 
@@ -254,15 +246,12 @@ function stats() {
     comments: state.comments.length,
     dms: state.dms.length,
     flagged: state.comments.filter((c) => c.flagged).length + state.dms.filter((d) => d.flagged).length,
-    blocked: state.blocked.length,
   };
 }
 
-const TEACHER_PERSON = { username: '@teacher', first: 'Teacher', last: '', kind: 'teacher', bio: 'Staff console' };
-
 function snapshot(req) {
   const user = req.user;
-  const me = user?.role === 'teacher' ? TEACHER_PERSON : user ? state.people[user.username] : null;
+  const me = user ? state.people[user.username] : null;
   const ai = aiStatus();
   return {
     energy: state.energy,
@@ -272,8 +261,8 @@ function snapshot(req) {
     people: Object.fromEntries(Object.values(state.people).map((p) => [p.username, pub(p)])),
     posts: state.posts,
     comments: state.comments,
-    dms: user?.role === 'teacher' ? {} : threadsFor(me?.username),
-    dmTargets: user?.role === 'teacher' ? [] : dmTargetsFor(me?.username),
+    dms: threadsFor(me?.username),
+    dmTargets: dmTargetsFor(me?.username),
     stats: stats(),
     lastReason: state.lastReason,
     morale: state.morale,
@@ -313,24 +302,7 @@ function setMorale(value) {
 
 const BLOCK_NOTICE = 'That message was blocked. It crosses the line for this class.';
 
-/** Every blocked message is kept for the teacher, never shown in the feed. */
-function blockMessage({ author, text, kind, context, reason, source = 'rules' }) {
-  const entry = {
-    id: uid(),
-    author,
-    text: clean(text, 400),
-    kind,
-    context: context || '',
-    reason: reason || BLOCK_NOTICE,
-    source,
-    at: Date.now(),
-  };
-  state.blocked.unshift(entry);
-  if (state.blocked.length > 200) state.blocked.length = 200;
-  store.save();
-  broadcast();
-  return entry;
-}
+
 
 function personName(handle) {
   const person = state.people[handle];
@@ -455,14 +427,6 @@ async function runCommentReaction(commentId) {
       // DeepSeek caught something the word list missed. Pull it, log it.
       const index = state.comments.findIndex((c) => c.id === comment.id);
       if (index >= 0) state.comments.splice(index, 1);
-      blockMessage({
-        author: comment.author,
-        text: comment.text,
-        kind: 'comment',
-        context: ctx.post ? `comment on ${ctx.post.author}'s post` : 'comment',
-        reason: result.reason || 'Flagged by AI moderation.',
-        source: 'ai',
-      });
       return;
     }
 
@@ -491,11 +455,6 @@ async function runCommentReaction(commentId) {
         ai: true,
       });
     });
-
-    if (person) {
-      // Keep the roster tidy: reacting students have now "joined the room".
-      person.kind = person.kind === 'teacher' ? 'teacher' : person.kind;
-    }
 
     store.save();
     broadcast();
@@ -544,14 +503,6 @@ async function runDMReaction(dmId) {
     if (result.flagged) {
       const index = state.dms.findIndex((m) => m.id === dm.id);
       if (index >= 0) state.dms.splice(index, 1);
-      blockMessage({
-        author: dm.from,
-        text: dm.text,
-        kind: 'dm',
-        context: `dm to ${dm.to}`,
-        reason: result.reason || 'Flagged by AI moderation.',
-        source: 'ai',
-      });
       return;
     }
 
@@ -606,14 +557,6 @@ async function runPostReaction(postId) {
     if (result.flagged) {
       const index = state.posts.findIndex((p) => p.id === post.id);
       if (index >= 0) state.posts.splice(index, 1);
-      blockMessage({
-        author: post.author,
-        text: post.text,
-        kind: 'post',
-        context: 'new post',
-        reason: result.reason || 'Flagged by AI moderation.',
-        source: 'ai',
-      });
       return;
     }
 
@@ -678,16 +621,6 @@ app.post('/api/join', (req, res) => {
   res.json({ token, person: pub(state.people[username]) });
 });
 
-app.post('/api/teacher/login', (req, res) => {
-  const password = String(req.body?.password ?? '');
-  if (password !== TEACHER_PASSWORD) {
-    return res.status(401).json({ error: 'Wrong password.' });
-  }
-  const token = crypto.randomBytes(24).toString('hex');
-  store.sessions.set(token, { username: '@teacher', role: 'teacher', createdAt: Date.now() });
-  res.json({ token, person: pub(TEACHER_PERSON) });
-});
-
 app.post('/api/logout', (req, res) => {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (token) store.sessions.delete(token);
@@ -716,13 +649,6 @@ app.post('/api/posts', requireStudent, (req, res) => {
   if (text.length < 2) return res.status(400).json({ error: 'Say something first.' });
 
   if (isFlagged(text)) {
-    blockMessage({
-      author: req.user.username,
-      text,
-      kind: 'post',
-      context: 'tried to post',
-      reason: 'Blocked by class rules: language or insults that cross the line.',
-    });
     return res.json({ blocked: true, reason: BLOCK_NOTICE });
   }
 
@@ -760,13 +686,6 @@ app.post('/api/comments', requireStudent, (req, res) => {
   if (text.length < 2) return res.status(400).json({ error: 'Say something first.' });
 
   if (isFlagged(text)) {
-    blockMessage({
-      author: req.user.username,
-      text,
-      kind: 'comment',
-      context: `comment on ${post.author}'s post`,
-      reason: 'Blocked by class rules: language or insults that cross the line.',
-    });
     return res.json({ blocked: true, reason: BLOCK_NOTICE });
   }
 
@@ -809,13 +728,6 @@ app.post('/api/dms', requireStudent, (req, res) => {
   if (text.length < 1) return res.status(400).json({ error: 'Say something first.' });
 
   if (isFlagged(text)) {
-    blockMessage({
-      author: req.user.username,
-      text,
-      kind: 'dm',
-      context: `dm to ${to}`,
-      reason: 'Blocked by class rules: language or insults that cross the line.',
-    });
     return res.json({ blocked: true, reason: BLOCK_NOTICE });
   }
 
@@ -832,11 +744,10 @@ app.post('/api/dms', requireStudent, (req, res) => {
   void runDMReaction(dm.id);
 });
 
-app.post('/api/feed/refresh', (req, res) => {
-  const isTeacher = req.user?.role === 'teacher';
+app.post('/api/feed/refresh', (_req, res) => {
   const last = state.posts.find((p) => p.ai);
   const now = Date.now();
-  if (!isTeacher && last && now - last.createdAt < 90_000) {
+  if (last && now - last.createdAt < 90_000) {
     // Already fresh — quietly no-op instead of erroring on every phone.
     return res.json({ ok: true, skipped: true });
   }
@@ -866,161 +777,6 @@ app.post('/api/feed/refresh', (req, res) => {
   })();
 });
 
-/* ────────────────────────── teacher ────────────────────────── */
-
-app.get('/api/teacher/overview', requireTeacher, (_req, res) => {
-  const commentCounts = {};
-  for (const c of state.comments) commentCounts[c.author] = (commentCounts[c.author] || 0) + 1;
-  const dmCounts = {};
-  for (const m of state.dms) {
-    dmCounts[m.from] = (dmCounts[m.from] || 0) + 1;
-    dmCounts[m.to] = (dmCounts[m.to] || 0) + 1;
-  }
-
-  const flags = [
-    ...state.comments
-      .filter((c) => c.flagged)
-      .map((c) => {
-        const post = state.posts.find((p) => p.id === c.postId);
-        return {
-          id: c.id,
-          kind: 'comment',
-          author: c.author,
-          text: c.text,
-          context: post ? `comment on @${post.author.replace('@', '')}'s post` : 'comment',
-          createdAt: c.createdAt,
-        };
-      }),
-    ...state.dms
-      .filter((d) => d.flagged)
-      .map((d) => ({
-        id: d.id,
-        kind: 'dm',
-        author: d.from,
-        text: d.text,
-        context: `dm to ${d.to}`,
-        createdAt: d.createdAt,
-      })),
-  ].sort((a, b) => b.createdAt - a.createdAt);
-
-  res.json({
-    energy: state.energy,
-    energyHistory: state.energyHistory.slice(-80),
-    lastReason: state.lastReason,
-    morale: state.morale,
-    ai: aiStatus(),
-    students: Object.values(state.people)
-      .filter((p) => p.kind === 'student')
-      .sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
-      .map((p) => ({
-        ...pub(p),
-        comments: commentCounts[p.username] || 0,
-        dms: dmCounts[p.username] || 0,
-      })),
-    cast: Object.values(state.people).filter((p) => p.kind === 'cast').map(pub),
-    posts: state.posts,
-    comments: state.comments,
-    dms: state.dms,
-    flags,
-    blocked: state.blocked.map((b) => ({ ...b, name: personName(b.author) })),
-    targets: Object.entries(state.targets).map(([handle, target]) => ({
-      handle,
-      name: personName(handle),
-      ...target,
-    })),
-    stats: stats(),
-  });
-});
-
-app.post('/api/teacher/energy', requireTeacher, (req, res) => {
-  const value = Number(req.body?.value);
-  if (!Number.isFinite(value)) return res.status(400).json({ error: 'value_required' });
-  setEnergy(value, 'The teacher adjusted the room.');
-  broadcast();
-  res.json({ energy: state.energy });
-});
-
-app.post('/api/teacher/reset', requireTeacher, (req, res) => {
-  const scope = req.body?.scope === 'all' ? 'all' : 'activity';
-  if (scope === 'all') {
-    store.reset();
-  } else {
-    // Keep the roster, clear everything the class produced.
-    state.comments = state.comments.filter((c) => c.ai && !c.flagged);
-    state.dms = [];
-    state.energy = 22;
-    state.energyHistory = [{ t: Date.now(), v: 22 }];
-    state.lastReason = 'Session reset.';
-    state.morale = 34;
-    state.targets = {};
-    state.blocked = [];
-  }
-  store.save();
-  broadcast();
-  res.json({ ok: true, scope });
-});
-
-app.post('/api/teacher/unflag', requireTeacher, (req, res) => {
-  const { id, kind } = req.body || {};
-  if (kind === 'comment') {
-    const c = state.comments.find((x) => x.id === id);
-    if (c) c.flagged = false;
-  } else if (kind === 'dm') {
-    const d = state.dms.find((x) => x.id === id);
-    if (d) d.flagged = false;
-  }
-  store.save();
-  broadcast();
-  res.json({ ok: true });
-});
-
-/**
- * Permanent delete from the classroom record. Comments cascade to their
- * replies, posts take their whole thread with them.
- */
-app.post('/api/teacher/delete', requireTeacher, (req, res) => {
-  const { id, kind } = req.body || {};
-  if (!id) return res.status(400).json({ error: 'id_required' });
-
-  let removed = 0;
-
-  if (kind === 'comment') {
-    const ids = new Set([String(id)]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const c of state.comments) {
-        if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
-          ids.add(c.id);
-          grew = true;
-        }
-      }
-    }
-    const before = state.comments.length;
-    state.comments = state.comments.filter((c) => !ids.has(c.id));
-    removed = before - state.comments.length;
-  } else if (kind === 'dm') {
-    const before = state.dms.length;
-    state.dms = state.dms.filter((m) => m.id !== id);
-    removed = before - state.dms.length;
-  } else if (kind === 'post') {
-    const before = state.posts.length;
-    state.posts = state.posts.filter((p) => p.id !== id);
-    state.comments = state.comments.filter((c) => c.postId !== id);
-    removed = before - state.posts.length;
-  } else if (kind === 'blocked') {
-    const before = state.blocked.length;
-    state.blocked = state.blocked.filter((b) => b.id !== id);
-    removed = before - state.blocked.length;
-  } else {
-    return res.status(400).json({ error: 'unknown_kind' });
-  }
-
-  store.save();
-  broadcast();
-  res.json({ ok: true, removed });
-});
-
 /* ────────────────────────── static client (optional) ────────────────────────── */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1045,7 +801,6 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   const ai = aiStatus();
   console.log(`\n  Orbit API  →  http://localhost:${PORT}`);
   console.log(`  AI         →  ${ai.enabled ? `on (${ai.model})` : 'off — using local fallback reactions'}`);
-  console.log(`  Teacher    →  password "${TEACHER_PASSWORD}"`);
   if (fs.existsSync(dist)) console.log('  Client     →  serving client/dist');
   console.log('');
 });

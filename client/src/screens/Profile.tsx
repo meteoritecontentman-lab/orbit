@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Heart, LogOut, MessageCircle, Shield, UserPlus } from 'lucide-react';
+import { ArrowLeft, Check, Heart, LogOut, MessageCircle, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar } from '../components/Avatar';
 import { PostCard } from '../components/PostCard';
@@ -231,9 +231,6 @@ export function Profile({ self }: { self?: boolean }) {
         )}
       </div>
 
-      <p className="flex items-center justify-center gap-1.5 px-4 pb-6 text-[10.5px] text-[#3d3d4a]">
-        <Shield className="h-3 w-3" /> visible to your teacher
-      </p>
     </div>
   );
 }

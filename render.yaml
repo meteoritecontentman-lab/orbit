@@ -21,5 +21,3 @@ services:
       # Set these in the Render dashboard — never commit them.
       - key: DEEPSEEK_API_KEY
         sync: false
-      - key: TEACHER_PASSWORD
-        sync: false

@@ -1,7 +1,7 @@
 /**
  * Solo backend — the whole room runs in this browser.
  *
- * Used on static hosting (GitHub Pages) when the teacher pastes their own
+ * Used on static hosting (GitHub Pages) when the host pastes their own
  * DeepSeek key. There is NO scripted fallback: every crowd reply, DM, callout
  * and filler post is a real model call. If the call fails, the UI says so.
  *
@@ -11,7 +11,6 @@ import seedData from '../../../content/seed.json';
 import type { AiProvider, ReactionInput } from './direct-ai';
 import type {
   Backend,
-  BlockedItem,
   Comment,
   DM,
   Person,
@@ -20,12 +19,10 @@ import type {
   ProfileData,
   Snapshot,
   TargetInfo,
-  TeacherData,
 } from './types';
 import { BlockedError } from './blocked';
 
 const KEY = 'orbit.solo.db';
-const TEACHER_PASSWORD = 'orbit2026';
 
 interface SoloDB {
   energy: number;
@@ -35,11 +32,10 @@ interface SoloDB {
   comments: Comment[];
   dms: DM[];
   session: string | null;
-  role: 'student' | 'teacher' | null;
+  role: 'student' | null;
   lastReason: string;
   morale: number;
   targets: Record<string, TargetInfo>;
-  blocked: BlockedItem[];
 }
 
 const CROWD = ['@lil_marcus', '@syd.04', '@trey.2x', '@kaylaa.x', '@jaydenhoops', '@dani.mtz'];
@@ -110,7 +106,6 @@ function buildFromSeed(): SoloDB {
     lastReason: 'The room is still laughing with Noah.',
     morale: 34,
     targets: {},
-    blocked: [],
   };
 }
 
@@ -130,7 +125,6 @@ export class SoloBackend implements Backend {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.posts)) {
           parsed.targets ??= {};
-          parsed.blocked ??= [];
           if (typeof parsed.morale !== 'number') parsed.morale = 34;
           return parsed;
         }
@@ -228,18 +222,11 @@ export class SoloBackend implements Backend {
     };
   }
 
-  private recordBlocked(input: Omit<BlockedItem, 'id' | 'at'>) {
-    this.db.blocked.unshift({ ...input, id: uid(), at: Date.now() });
-    if (this.db.blocked.length > 200) this.db.blocked.length = 200;
-    this.save();
-    this.notify();
-  }
-
   private dmTargetsFor(username: string | null): string[] {
     if (!username) return [];
     const active = new Set([...this.db.posts.map((p) => p.author), ...this.db.comments.map((c) => c.author)]);
     return Object.values(this.db.people)
-      .filter((p) => p.username !== username && p.kind !== 'teacher' && (p.kind === 'cast' || active.has(p.username)))
+      .filter((p) => p.username !== username && (p.kind === 'cast' || active.has(p.username)))
       .map((p) => p.username);
   }
 
@@ -331,14 +318,6 @@ export class SoloBackend implements Backend {
       if (result.flagged) {
         const mine = this.db.comments.find((c) => c.author === me && c.text === text.slice(0, 300));
         if (mine) this.db.comments = this.db.comments.filter((c) => c.id !== mine.id);
-        this.recordBlocked({
-          author: me,
-          text,
-          kind: 'comment',
-          context: `comment on ${post.author}'s post`,
-          reason: result.reason || 'Flagged by AI moderation.',
-          source: 'ai',
-        });
         return;
       }
 
@@ -370,20 +349,15 @@ export class SoloBackend implements Backend {
       if (this.db.targets[me] && signal > 0) this.softenTarget(me);
       if (!parentId) await this.maybeTurnOn(me, text);
     } catch {
-      this.notify(); // surfaces provider.lastError in the header/teacher console
+      this.notify(); // surfaces provider.lastError in the header
     }
   }
 
   async state(): Promise<Snapshot> {
-    const me =
-      this.db.role === 'teacher'
-        ? this.teacherPerson()
-        : this.db.session
-          ? this.db.people[this.db.session] ?? null
-          : null;
+    const me = this.db.session ? this.db.people[this.db.session] ?? null : null;
 
     const threads: Record<string, DM[]> = {};
-    if (me && this.db.role !== 'teacher') {
+    if (me) {
       for (const m of this.db.dms) {
         const other = m.from === me.username ? m.to : m.to === me.username ? m.from : null;
         if (!other) continue;
@@ -400,14 +374,13 @@ export class SoloBackend implements Backend {
       posts: [...this.db.posts].sort((a, b) => b.createdAt - a.createdAt),
       comments: this.db.comments,
       dms: threads,
-      dmTargets: this.db.role === 'teacher' ? [] : this.dmTargetsFor(me?.username ?? null),
+      dmTargets: this.dmTargetsFor(me?.username ?? null),
       stats: {
         students: Object.values(this.db.people).filter((p) => p.kind === 'student').length,
         posts: this.db.posts.length,
         comments: this.db.comments.length,
         dms: this.db.dms.length,
         flagged: 0,
-        blocked: this.db.blocked.length,
       },
       lastReason: this.db.lastReason,
       morale: this.db.morale,
@@ -421,10 +394,6 @@ export class SoloBackend implements Backend {
         calls: this.ai.calls,
       },
     };
-  }
-
-  private teacherPerson(): Person {
-    return { username: '@teacher', first: 'Teacher', last: '', kind: 'teacher', bio: 'Staff console' };
   }
 
   async join(first: string, last: string) {
@@ -450,15 +419,6 @@ export class SoloBackend implements Backend {
     this.save();
     this.notify();
     return { token: handle, person };
-  }
-
-  async teacherLogin(password: string) {
-    if (password !== TEACHER_PASSWORD) throw new Error('Wrong password.');
-    this.db.role = 'teacher';
-    this.db.session = null;
-    this.save();
-    this.notify();
-    return { token: 'teacher', person: this.teacherPerson() };
   }
 
   async logout() {
@@ -491,14 +451,6 @@ export class SoloBackend implements Backend {
     if (!post) return;
 
     if (FLAG.test(text)) {
-      this.recordBlocked({
-        author: me,
-        text,
-        kind: 'comment',
-        context: `comment on ${post.author}'s post`,
-        reason: 'Blocked by class rules: language or insults that cross the line.',
-        source: 'rules',
-      });
       throw new BlockedError('That message was blocked. It crosses the line for this class.');
     }
 
@@ -522,14 +474,6 @@ export class SoloBackend implements Backend {
     if (!me) return;
 
     if (FLAG.test(text)) {
-      this.recordBlocked({
-        author: me,
-        text,
-        kind: 'post',
-        context: 'tried to post',
-        reason: 'Blocked by class rules: language or insults that cross the line.',
-        source: 'rules',
-      });
       throw new BlockedError('That message was blocked. It crosses the line for this class.');
     }
 
@@ -554,14 +498,6 @@ export class SoloBackend implements Backend {
     if (!me) return;
 
     if (FLAG.test(text)) {
-      this.recordBlocked({
-        author: me,
-        text,
-        kind: 'dm',
-        context: `dm to ${to}`,
-        reason: 'Blocked by class rules: language or insults that cross the line.',
-        source: 'rules',
-      });
       throw new BlockedError('That message was blocked. It crosses the line for this class.');
     }
 
@@ -586,14 +522,6 @@ export class SoloBackend implements Backend {
 
       if (result.flagged) {
         this.db.dms = this.db.dms.filter((m) => !(m.from === me && m.ai === false && m.text === text.slice(0, 400)));
-        this.recordBlocked({
-          author: me,
-          text,
-          kind: 'dm',
-          context: `dm to ${to}`,
-          reason: result.reason || 'Flagged by AI moderation.',
-          source: 'ai',
-        });
         return;
       }
 
@@ -659,113 +587,4 @@ export class SoloBackend implements Backend {
     };
   }
 
-  async teacherOverview(): Promise<TeacherData> {
-    const comments: Record<string, number> = {};
-    for (const c of this.db.comments) comments[c.author] = (comments[c.author] || 0) + 1;
-    const dms: Record<string, number> = {};
-    for (const m of this.db.dms) {
-      dms[m.from] = (dms[m.from] || 0) + 1;
-      dms[m.to] = (dms[m.to] || 0) + 1;
-    }
-    return {
-      energy: this.db.energy,
-      energyHistory: this.db.energyHistory.slice(-80),
-      lastReason: this.db.lastReason,
-      morale: this.db.morale,
-      ai: {
-        enabled: true,
-        model: this.ai.label,
-        ok: this.ai.lastOk,
-        error: this.ai.lastError,
-        calls: this.ai.calls,
-        fallbacks: 0,
-      },
-      students: Object.values(this.db.people)
-        .filter((p) => p.kind === 'student')
-        .sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
-        .map((p) => ({ ...p, comments: comments[p.username] || 0, dms: dms[p.username] || 0 })),
-      cast: Object.values(this.db.people).filter((p) => p.kind === 'cast'),
-      posts: this.db.posts,
-      comments: this.db.comments,
-      dms: this.db.dms,
-      flags: [],
-      blocked: this.db.blocked,
-      targets: Object.entries(this.db.targets).map(([handle, target]) => ({
-        handle,
-        name: this.db.people[handle]
-          ? `${this.db.people[handle].first} ${this.db.people[handle].last}`.trim()
-          : handle,
-        ...target,
-      })),
-      stats: {
-        students: Object.values(this.db.people).filter((p) => p.kind === 'student').length,
-        posts: this.db.posts.length,
-        comments: this.db.comments.length,
-        dms: this.db.dms.length,
-        flagged: 0,
-        blocked: this.db.blocked.length,
-      },
-    };
-  }
-
-  async setEnergy(value: number) {
-    this.bump(value - this.db.energy, 'The teacher adjusted the room.');
-    this.save();
-    this.notify();
-  }
-
-  async reset(scope: 'activity' | 'all') {
-    if (scope === 'all') {
-      const fresh = buildFromSeed();
-      fresh.session = this.db.session;
-      fresh.role = this.db.role;
-      this.db = fresh;
-    } else {
-      this.db.comments = this.db.comments.filter((c) => !c.ai);
-      this.db.dms = [];
-      this.db.targets = {};
-      this.db.blocked = [];
-      this.bump(22 - this.db.energy, 'Session reset.');
-    }
-    this.save();
-    this.notify();
-  }
-
-  async clearFlag(id: string, kind: 'comment' | 'dm') {
-    if (kind === 'comment') {
-      const c = this.db.comments.find((x) => x.id === id);
-      if (c) c.flagged = false;
-    } else {
-      const d = this.db.dms.find((x) => x.id === id);
-      if (d) d.flagged = false;
-    }
-    this.save();
-    this.notify();
-  }
-
-  async deleteEntry(kind: 'comment' | 'dm' | 'post' | 'blocked', id: string) {
-    if (kind === 'comment') {
-      const ids = new Set([id]);
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const c of this.db.comments) {
-          if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
-            ids.add(c.id);
-            grew = true;
-          }
-        }
-      }
-      this.db.comments = this.db.comments.filter((c) => !ids.has(c.id));
-    } else if (kind === 'dm') {
-      this.db.dms = this.db.dms.filter((m) => m.id !== id);
-    } else if (kind === 'post') {
-      this.db.posts = this.db.posts.filter((p) => p.id !== id);
-      this.db.comments = this.db.comments.filter((c) => c.postId !== id);
-    } else if (kind === 'blocked') {
-      this.db.blocked = this.db.blocked.filter((b) => b.id !== id);
-    }
-    this.save();
-    this.notify();
-  }
 }

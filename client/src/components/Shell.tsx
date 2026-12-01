@@ -7,7 +7,6 @@ import {
   LogOut,
   MessageCircle,
   Plus,
-  Shield,
   Sparkles,
   User,
   X,
@@ -126,13 +125,6 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="hidden lg:block">Create</span>
             </button>
 
-            <Link
-              to="/teacher"
-              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14.5px] font-semibold text-[#8a8a9c] transition hover:bg-white/[0.04] hover:text-[#d6d6e2]"
-            >
-              <Shield className="h-[21px] w-[21px]" strokeWidth={2} />
-              <span className="hidden lg:block">Teacher</span>
-            </Link>
           </nav>
 
           <button type="button" onClick={() => setComposeOpen(true)} className="btn-primary mt-4 hidden lg:inline-flex">

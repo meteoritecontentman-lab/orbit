@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, KeyRound, Loader2, PlugZap, Shield, Wifi } from 'lucide-react';
 import { useStore } from '../store';
 import { OrbitMark } from '../components/Shell';
@@ -8,7 +7,6 @@ import { aiState, cn } from '../lib/utils';
 
 export function Join() {
   const { snap, join, backend, config, connect } = useStore();
-  const navigate = useNavigate();
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,7 +77,7 @@ export function Join() {
 
           <div className="mt-6 flex flex-wrap gap-2">
             <span className="chip">
-              <Shield className="h-3 w-3" /> teacher monitored
+              <Shield className="h-3 w-3" /> no anonymous accounts
             </span>
             <span className="chip">
               {isLocal ? <KeyRound className="h-3 w-3" /> : <Wifi className="h-3 w-3" />}
@@ -165,14 +163,7 @@ export function Join() {
               </button>
             </form>
 
-            <div className="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3.5 text-[11.5px]">
-              <button
-                type="button"
-                onClick={() => navigate('/teacher')}
-                className="inline-flex items-center gap-1.5 font-semibold text-[#8a8a9c] hover:text-white"
-              >
-                <Shield className="h-3.5 w-3.5" /> Teacher sign in
-              </button>
+            <div className="mt-4 flex items-center justify-end border-t border-white/[0.06] pt-3.5 text-[11.5px]">
               <button
                 type="button"
                 onClick={() => setServerOpen((v) => !v)}
@@ -188,7 +179,7 @@ export function Join() {
                   {isLocal
                     ? 'You are in solo mode (this browser, your key). Connect the class server to share one room across every phone.'
                     : 'Connected to a class server.'}{' '}
-                  Ask your teacher for the address.
+                  Paste the class server address.
                 </p>
                 <form onSubmit={connectServer} className="mt-2 flex gap-2">
                   <input
@@ -215,14 +206,9 @@ export function Join() {
 
           <p className="mt-4 px-1 text-center text-[10.5px] leading-relaxed text-[#4f4f5f]">
             Orbit is a simulated app made for a Grade 9 lesson on cyberbullying. Nothing here is real social
-            media, and everyone in the room can be seen by the teacher.
+            media.
           </p>
 
-          <p className="mt-2 text-center text-[10.5px] text-[#3d3d4a]">
-            <Link to="/teacher" className="hover:text-[#6f6f81]">
-              staff console
-            </Link>
-          </p>
         </div>
       </div>
     </div>

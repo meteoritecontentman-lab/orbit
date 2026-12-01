@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { connectServer, connectSoloKey, getBackend, getMode, getServerUrl } from './lib/api';
 import { isBlocked } from './lib/blocked';
 import { toMessage } from './lib/errors';
-import type { Backend, DeleteKind, PostType, ProfileData, Snapshot, TeacherData } from './lib/types';
+import type { Backend, PostType, ProfileData, Snapshot } from './lib/types';
 
 interface StoreValue {
   snap: Snapshot | null;
@@ -12,7 +12,6 @@ interface StoreValue {
   dismissError: () => void;
   refresh: () => Promise<void>;
   join: (first: string, last: string) => Promise<void>;
-  teacherLogin: (password: string) => Promise<void>;
   logout: () => Promise<void>;
   like: (postId: string) => Promise<void>;
   comment: (postId: string, text: string, parentId?: string | null) => Promise<void>;
@@ -20,12 +19,6 @@ interface StoreValue {
   sendDM: (to: string, text: string) => Promise<void>;
   refreshFeed: () => Promise<void>;
   loadProfile: (username: string) => Promise<ProfileData>;
-  teacherData: TeacherData | null;
-  loadTeacher: () => Promise<void>;
-  setEnergy: (value: number) => Promise<void>;
-  resetSession: (scope: 'activity' | 'all') => Promise<void>;
-  clearFlag: (id: string, kind: 'comment' | 'dm') => Promise<void>;
-  deleteEntry: (kind: DeleteKind, id: string) => Promise<void>;
   connect: (url: string) => Promise<void>;
   connectKey: (key: string) => Promise<void>;
   config: { url: string; mode: 'server' | 'local' | 'auto' };
@@ -38,7 +31,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [backend, setBackend] = useState<Backend | null>(null);
   const [booting, setBooting] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [teacherData, setTeacherData] = useState<TeacherData | null>(null);
   const backendRef = useRef<Backend | null>(null);
 
   const refresh = useCallback(async () => {
@@ -116,32 +108,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [refresh],
   );
 
-  const teacherLogin = useCallback(
-    async (password: string) => {
-      const b = backendRef.current;
-      if (!b) throw new Error('Still connecting — try again.');
-      await b.teacherLogin(password);
-      await refresh();
-    },
-    [refresh],
-  );
-
   const logout = useCallback(async () => {
     const b = backendRef.current;
     if (b) await b.logout();
-    setTeacherData(null);
     await refresh();
   }, [refresh]);
-
-  const loadTeacher = useCallback(async () => {
-    const b = backendRef.current;
-    if (!b) return;
-    try {
-      setTeacherData(await b.teacherOverview());
-    } catch (err) {
-      setError(toMessage(err));
-    }
-  }, []);
 
   const connect = useCallback(
     async (url: string) => {
@@ -149,7 +120,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       backendRef.current = next;
       setBackend(next);
       setSnap(await next.state());
-      setTeacherData(null);
     },
     [],
   );
@@ -159,7 +129,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     backendRef.current = next;
     setBackend(next);
     setSnap(await next.state());
-    setTeacherData(null);
     setError(null);
   }, []);
 
@@ -229,48 +198,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return b.profile(username);
   }, []);
 
-  const setEnergy = useCallback(
-    (v: number) =>
-      run(async (b) => {
-        await b.setEnergy(v);
-        setTeacherData(await b.teacherOverview());
-      }),
-    [run],
-  );
-
-  const resetSession = useCallback(
-    (scope: 'activity' | 'all') =>
-      run(async (b) => {
-        await b.reset(scope);
-        setTeacherData(await b.teacherOverview());
-      }),
-    [run],
-  );
-
-  const clearFlag = useCallback(
-    (id: string, kind: 'comment' | 'dm') =>
-      run(async (b) => {
-        await b.clearFlag(id, kind);
-        setTeacherData(await b.teacherOverview());
-      }),
-    [run],
-  );
-
-  const deleteEntry = useCallback(
-    async (kind: DeleteKind, id: string) => {
-      const b = backendRef.current;
-      if (!b) return;
-      try {
-        await b.deleteEntry(kind, id);
-        await refresh();
-        setTeacherData(await b.teacherOverview());
-      } catch (err) {
-        setError(toMessage(err));
-      }
-    },
-    [refresh],
-  );
-
   const dismissError = useCallback(() => setError(null), []);
 
   const value: StoreValue = {
@@ -281,7 +208,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     dismissError,
     refresh,
     join,
-    teacherLogin,
     logout,
     like,
     comment,
@@ -289,12 +215,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     sendDM,
     refreshFeed,
     loadProfile,
-    teacherData,
-    loadTeacher,
-    setEnergy,
-    resetSession,
-    clearFlag,
-    deleteEntry,
     connect,
     connectKey,
     config: { url: getServerUrl(), mode: getMode() },

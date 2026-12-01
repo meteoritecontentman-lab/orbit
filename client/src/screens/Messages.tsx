@@ -68,7 +68,7 @@ export function Messages() {
           <p className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-[#6f6f81]">inbox</p>
           <h1 className="mt-0.5 font-display text-[23px] font-bold leading-tight">Messages</h1>
           <p className="mt-1 text-[11.5px] text-[#5f5f70]">
-            DMs are private to the thread — and visible to your teacher.
+            DMs are just between you two.
           </p>
         </div>
 

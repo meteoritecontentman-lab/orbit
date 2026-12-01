@@ -31,7 +31,6 @@ export function createStore(seedFn) {
         lastReason: saved.lastReason ?? '',
         morale: typeof saved.morale === 'number' ? saved.morale : 34,
         targets: saved.targets ?? {},
-        blocked: saved.blocked ?? [],
       };
     } catch {
       return null;
@@ -63,7 +62,6 @@ export function createStore(seedFn) {
     state.lastReason = fresh.lastReason;
     state.morale = fresh.morale;
     state.targets = fresh.targets ?? {};
-    state.blocked = fresh.blocked ?? [];
     persist();
   }
 

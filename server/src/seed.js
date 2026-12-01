@@ -77,7 +77,5 @@ export function makeSeed() {
     morale: 34,
     // Students Noah has turned on for defending John.
     targets: {},
-    // Messages stopped by moderation, visible to the teacher only.
-    blocked: [],
   };
 }
