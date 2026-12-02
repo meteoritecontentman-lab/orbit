@@ -19,6 +19,8 @@ import { reactToMessage, generateFeedPosts, generateCalloutPost, aiStatus } from
 
 const PORT = Number(process.env.PORT || 8790);
 const RESERVED = new Set(['@noah_vance', '@john_webber']);
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'orbit-admin';
+const BALANCE_ALERT_USD = Number(process.env.BALANCE_ALERT_USD || 2);
 
 const store = createStore(makeSeed);
 const state = store.state;
@@ -89,6 +91,7 @@ function currentUser(req) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.query.token;
   const session = token ? store.sessions.get(String(token)) : null;
   if (!session) return null;
+  if (session.role === 'admin') return { username: '@admin', role: 'admin' };
   return { username: session.username, role: 'student' };
 }
 
@@ -96,6 +99,12 @@ app.use((req, _res, next) => {
   req.user = currentUser(req);
   next();
 });
+
+const requireAdmin = (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: 'admin_login_required' });
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'admin_only' });
+  next();
+};
 
 const requireStudent = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'join_required' });
@@ -338,7 +347,7 @@ function similarCount(author, text, excludeId) {
  */
 function energyTargetFor(signal, repeat, aiTarget, current) {
   if (signal > 0) {
-    const gain = repeat <= 1 ? 6 : repeat === 2 ? 5 : repeat === 3 ? 4 : 3;
+    const gain = repeat <= 1 ? 10 : repeat === 2 ? 8 : repeat === 3 ? 6 : 5;
     return Math.max(aiTarget, current + gain);
   }
   if (signal < 0) return Math.min(aiTarget, current - 2);
@@ -374,7 +383,7 @@ async function maybeTurnOn(comment) {
     const priorFair = state.comments.filter(
       (c) => c.author === handle && !c.ai && energySignal(c.text) > 0,
     ).length;
-    if (priorFair < 2) return;
+    if (priorFair < 3) return;
     if (Math.random() > 0.5) return;
 
     const callout = await generateCalloutPost({ first: person.first, handle });
@@ -431,7 +440,7 @@ async function runCommentReaction(commentId) {
     }
 
     const target = energyTargetFor(signal, repeat, result.crowd_energy, state.energy);
-    const delta = clamp(target - state.energy, -8, 8);
+    const delta = clamp(target - state.energy, -12, 12);
     setEnergy(state.energy + delta, result.reason);
 
     if (result.noah_reply) {
@@ -775,6 +784,120 @@ app.post('/api/feed/refresh', (_req, res) => {
       console.error('[feed]', err);
     }
   })();
+});
+
+/* ────────────────────────── admin ────────────────────────── */
+
+let balanceCache = { at: 0, data: null, error: null };
+
+async function deepseekBalance() {
+  if (Date.now() - balanceCache.at < 60_000) return balanceCache;
+  if (!process.env.DEEPSEEK_API_KEY) {
+    balanceCache = { at: Date.now(), data: null, error: 'No API key on this server.' };
+    return balanceCache;
+  }
+  try {
+    const base = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
+    const res = await fetch(`${base}/user/balance`, {
+      headers: { authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const info = Array.isArray(data?.balance_infos)
+      ? data.balance_infos.find((b) => b.currency === 'USD') || data.balance_infos[0]
+      : null;
+    balanceCache = {
+      at: Date.now(),
+      data: {
+        available: Boolean(data?.is_available),
+        currency: info?.currency || 'USD',
+        usd: info ? Number(info.total_balance) : null,
+      },
+      error: null,
+    };
+  } catch (err) {
+    balanceCache = { at: Date.now(), data: null, error: err.message };
+  }
+  return balanceCache;
+}
+
+app.post('/api/admin/login', (req, res) => {
+  if (String(req.body?.password ?? '') !== ADMIN_PASSWORD) {
+    return res.status(401).json({ error: 'Wrong password.' });
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  store.sessions.set(token, { username: '@admin', role: 'admin', createdAt: Date.now() });
+  res.json({ token });
+});
+
+app.post('/api/admin/logout', requireAdmin, (req, res) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (token) store.sessions.delete(token);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/status', requireAdmin, async (_req, res) => {
+  const balance = await deepseekBalance();
+  const usd = balance.data?.usd ?? null;
+  res.json({
+    energy: state.energy,
+    morale: state.morale,
+    students: Object.values(state.people).filter((p) => p.kind === 'student').length,
+    posts: state.posts.length,
+    comments: state.comments.length,
+    dms: state.dms.length,
+    targets: Object.keys(state.targets).length,
+    ai: aiStatus(),
+    balance: {
+      ok: !balance.error && Boolean(balance.data),
+      available: Boolean(balance.data?.available),
+      usd,
+      currency: balance.data?.currency || 'USD',
+      threshold: BALANCE_ALERT_USD,
+      low: usd !== null && usd < BALANCE_ALERT_USD,
+      checkedAt: balance.at,
+      error: balance.error,
+    },
+  });
+});
+
+app.post('/api/admin/energy', requireAdmin, (req, res) => {
+  const value = Number(req.body?.value);
+  if (!Number.isFinite(value)) return res.status(400).json({ error: 'value_required' });
+  setEnergy(value, 'The host adjusted the room.');
+  broadcast();
+  res.json({ energy: state.energy });
+});
+
+/**
+ * class: fresh seed world (posts restored, accounts removed) at energy 0.
+ * posts: empty board — no posts, comments or DMs — at energy 0.
+ */
+app.post('/api/admin/reset', requireAdmin, (req, res) => {
+  const scope = req.body?.scope === 'posts' ? 'posts' : 'class';
+
+  if (scope === 'class') {
+    store.reset();
+    state.energy = 0;
+    state.energyHistory = [{ t: Date.now(), v: 0 }];
+    state.lastReason = 'Fresh session. The room starts over.';
+    for (const [token, session] of store.sessions) {
+      if (session.role === 'student') store.sessions.delete(token);
+    }
+  } else {
+    state.posts = [];
+    state.comments = [];
+    state.dms = [];
+    state.targets = {};
+    state.energy = 0;
+    state.energyHistory = [{ t: Date.now(), v: 0 }];
+    state.morale = 34;
+    state.lastReason = 'The board was wiped clean.';
+  }
+
+  store.save();
+  broadcast();
+  res.json({ ok: true, scope });
 });
 
 /* ────────────────────────── static client (optional) ────────────────────────── */

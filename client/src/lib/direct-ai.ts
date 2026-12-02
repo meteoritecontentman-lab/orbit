@@ -300,8 +300,10 @@ async function providerCall(
         model: MODEL,
         messages,
         temperature: 0.95,
-        max_tokens: 900,
+        max_tokens: 700,
         response_format: { type: 'json_object' },
+        // Short JSON tasks — skip the hidden reasoning pass.
+        thinking: { type: 'disabled' },
       }),
       signal: controller.signal,
     });

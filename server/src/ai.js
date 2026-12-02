@@ -23,6 +23,14 @@ export const CROWD = [
   '@dani.mtz',
 ];
 
+
+const DM_PERSONAS = {
+  '@noah_vance': `He is petty, dry and deflects. He never fully apologises, but if the student is fair and keeps pushing he can show a flicker of guilt ("damn ok", "i mean its just jokes"). Never corny, never more than 2 short lines.`,
+  '@john_webber': `He's a normal kid who posts videos and streams - not a victim caricature, not corny. If the student is kind or checks on him, he softens: short, a little surprised, genuinely appreciates it, and may admit it stings. If they joke, he jokes back. If they're fake or mean, he goes dry and guarded. Never trauma-dump, never write a speech.`,
+};
+
+const CROWD_DM_PERSONA = `Casual, brief, a little nosy. One short line.`;
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SYSTEM_PROMPT = fs.readFileSync(
   path.resolve(here, '../../content/system-prompt.txt'),
@@ -73,7 +81,11 @@ function takeToken() {
 
 /* ────────────────────────── transport ────────────────────────── */
 
-async function request(model, messages, { temperature = 0.9, maxTokens = 420, json = true, timeout = 22_000 } = {}) {
+async function request(
+  model,
+  messages,
+  { temperature = 0.9, maxTokens = 420, json = true, timeout = 30_000, thinking = process.env.DEEPSEEK_THINKING !== 'on' } = {},
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -85,6 +97,9 @@ async function request(model, messages, { temperature = 0.9, maxTokens = 420, js
       stream: false,
     };
     if (json) body.response_format = { type: 'json_object' };
+    // deepseek-flash thinks before answering by default. These are short JSON
+    // tasks: turning it off is faster, cheaper and avoids truncated answers.
+    if (thinking) body.thinking = { type: 'disabled' };
 
     const res = await fetch(`${BASE}/chat/completions`, {
       method: 'POST',
@@ -183,9 +198,16 @@ async function chat(messages, opts = {}) {
       budget = Math.min(2000, budget * 3);
       out = await request(model, messages, { ...opts, maxTokens: budget });
     }
-    // Some deployments reject response_format; retry once without it.
+    // Older deployments reject response_format or the thinking toggle.
     if (out.error && /response_format|json_object/i.test(out.error) && opts.json !== false) {
       out = await request(model, messages, { ...opts, maxTokens: budget, json: false });
+    }
+    if (out.error && /thinking|reasoning/i.test(out.error)) {
+      out = await request(model, messages, { ...opts, maxTokens: budget, thinking: false });
+    }
+    // A dropped connection shouldn't kill the reaction.
+    if (out.error === 'timeout') {
+      out = await request(model, messages, { ...opts, maxTokens: budget, timeout: 40_000 });
     }
     if (out.content) {
       aiRuntime.lastOk = true;
@@ -305,7 +327,7 @@ export async function reactToMessage(input) {
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: contextBlock(input) },
     ],
-    { temperature: 0.95, maxTokens: 800 },
+    { temperature: 0.95, maxTokens: 600 },
   );
 
   const parsed = extractJson(reply);
@@ -353,7 +375,7 @@ export async function reactToMessage(input) {
           'Generate 3 random homepage posts for the feed now. Nothing about Noah or John. Mix gaming, school, sports, food and random thoughts. JSON only.',
       },
     ],
-    { temperature: 1, maxTokens: 900 },
+    { temperature: 1, maxTokens: 700 },
   );
 
   const parsed = extractJson(reply);

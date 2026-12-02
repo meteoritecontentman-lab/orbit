@@ -98,6 +98,29 @@ export interface ProfileData {
   canDM: boolean;
 }
 
+export interface AdminBalance {
+  ok: boolean;
+  available: boolean;
+  usd: number | null;
+  currency: string;
+  threshold: number;
+  low: boolean;
+  checkedAt: number | null;
+  error: string | null;
+}
+
+export interface AdminStatus {
+  energy: number;
+  morale: number;
+  students: number;
+  posts: number;
+  comments: number;
+  dms: number;
+  targets: number;
+  ai: { enabled: boolean; model: string; ok: boolean | null; error: string | null };
+  balance: AdminBalance;
+}
+
 export interface Backend {
   mode: 'server' | 'local';
   state(): Promise<Snapshot>;
@@ -110,4 +133,9 @@ export interface Backend {
   refreshFeed(): Promise<void>;
   profile(username: string): Promise<ProfileData>;
   subscribe(onChange: () => void): () => void;
+  adminLogin(password: string): Promise<void>;
+  adminLogout(): Promise<void>;
+  adminStatus(): Promise<AdminStatus>;
+  adminReset(scope: 'class' | 'posts'): Promise<void>;
+  adminEnergy(value: number): Promise<void>;
 }

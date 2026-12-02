@@ -1,7 +1,8 @@
-import type { Backend, PostType, ProfileData, Snapshot } from './types';
+import type { AdminStatus, Backend, PostType, ProfileData, Snapshot } from './types';
 import { BlockedError } from './blocked';
 
 export const TOKEN_KEY = 'orbit.token';
+const ADMIN_KEY = 'orbit.admin';
 
 export class ApiError extends Error {
   constructor(
@@ -141,6 +142,65 @@ export class RemoteBackend implements Backend {
     src.onmessage = () => onChange();
     // EventSource reconnects on its own; errors are non-fatal.
     return () => src.close();
+  }
+
+
+  /* ── admin ── */
+
+  private async adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set('content-type', 'application/json');
+    const token = localStorage.getItem(ADMIN_KEY);
+    if (token) headers.set('authorization', `Bearer ${token}`);
+
+    let res: Response;
+    try {
+      res = await fetch(this.url(path), { ...init, headers });
+    } catch {
+      throw new ApiError("Can't reach the class server.", 'offline');
+    }
+
+    const text = await res.text();
+    let data: any = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      if (res.status === 401) localStorage.removeItem(ADMIN_KEY);
+      throw new ApiError(messageFor(data, res.status), data?.error, res.status);
+    }
+    return data as T;
+  }
+
+  async adminLogin(password: string) {
+    const res = await this.adminRequest<{ token: string }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    localStorage.setItem(ADMIN_KEY, res.token);
+  }
+
+  async adminLogout() {
+    try {
+      await this.adminRequest('/api/admin/logout', { method: 'POST' });
+    } catch {
+      /* best effort */
+    }
+    localStorage.removeItem(ADMIN_KEY);
+  }
+
+  adminStatus() {
+    return this.adminRequest<AdminStatus>('/api/admin/status');
+  }
+
+  async adminReset(scope: 'class' | 'posts') {
+    await this.adminRequest('/api/admin/reset', { method: 'POST', body: JSON.stringify({ scope }) });
+  }
+
+  async adminEnergy(value: number) {
+    await this.adminRequest('/api/admin/energy', { method: 'POST', body: JSON.stringify({ value }) });
   }
 
 }

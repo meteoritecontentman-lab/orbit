@@ -10,6 +10,8 @@
 import seedData from '../../../content/seed.json';
 import type { AiProvider, ReactionInput } from './direct-ai';
 import type {
+  AdminBalance,
+  AdminStatus,
   Backend,
   Comment,
   DM,
@@ -201,7 +203,7 @@ export class SoloBackend implements Backend {
    */
   private energyTarget(signal: number, repeat: number, aiTarget: number) {
     if (signal > 0) {
-      const gain = repeat <= 1 ? 6 : repeat === 2 ? 5 : repeat === 3 ? 4 : 3;
+      const gain = repeat <= 1 ? 10 : repeat === 2 ? 8 : repeat === 3 ? 6 : 5;
       return Math.max(aiTarget, this.db.energy + gain);
     }
     if (signal < 0) return Math.min(aiTarget, this.db.energy - 2);
@@ -251,7 +253,7 @@ export class SoloBackend implements Backend {
     const priorFair = this.db.comments.filter(
       (c) => c.author === handle && !c.ai && SUPPORTIVE.test(c.text),
     ).length;
-    if (priorFair < 2) return;
+    if (priorFair < 3) return;
     if (Math.random() > 0.5) return;
 
     const person = this.db.people[handle];
@@ -466,7 +468,7 @@ export class SoloBackend implements Backend {
     });
     this.save();
     this.notify();
-    void this.reactToPost(postId, text, comment.id, 6);
+    void this.reactToPost(postId, text, comment.id, 12);
   }
 
   async createPost(text: string, type: PostType) {
@@ -585,6 +587,125 @@ export class SoloBackend implements Backend {
     return () => {
       this.listeners.delete(onChange);
     };
+  }
+
+
+  /* ── admin (this device) ── */
+
+  private balanceCache: { at: number; value: AdminBalance } | null = null;
+
+  private requireAdmin() {
+    if (localStorage.getItem('orbit.admin.solo') !== '1') {
+      throw new Error('Admin login required.');
+    }
+  }
+
+  async adminLogin(password: string) {
+    if (password !== 'orbit-admin') throw new Error('Wrong password.');
+    localStorage.setItem('orbit.admin.solo', '1');
+  }
+
+  async adminLogout() {
+    localStorage.removeItem('orbit.admin.solo');
+  }
+
+  private async adminBalance(): Promise<AdminBalance> {
+    if (this.balanceCache && Date.now() - this.balanceCache.at < 60_000) return this.balanceCache.value;
+    const threshold = 2;
+    const key = localStorage.getItem('orbit.key');
+    let value: AdminBalance;
+
+    if (!key) {
+      value = {
+        ok: false,
+        available: false,
+        usd: null,
+        currency: 'USD',
+        threshold,
+        low: false,
+        checkedAt: null,
+        error: 'No key saved on this device.',
+      };
+    } else {
+      try {
+        const res = await fetch('https://api.deepseek.com/user/balance', {
+          headers: { authorization: `Bearer ${key}` },
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const info = Array.isArray(data?.balance_infos) ? data.balance_infos[0] : null;
+        const usd = info ? Number(info.total_balance) : null;
+        value = {
+          ok: true,
+          available: Boolean(data?.is_available),
+          usd,
+          currency: info?.currency || 'USD',
+          threshold,
+          low: usd !== null && usd < threshold,
+          checkedAt: Date.now(),
+          error: null,
+        };
+      } catch (err) {
+        value = {
+          ok: false,
+          available: false,
+          usd: null,
+          currency: 'USD',
+          threshold,
+          low: false,
+          checkedAt: Date.now(),
+          error: err instanceof Error ? err.message : 'Balance check failed.',
+        };
+      }
+    }
+
+    this.balanceCache = { at: Date.now(), value };
+    return value;
+  }
+
+  async adminStatus(): Promise<AdminStatus> {
+    this.requireAdmin();
+    return {
+      energy: this.db.energy,
+      morale: this.db.morale,
+      students: Object.values(this.db.people).filter((p) => p.kind === 'student').length,
+      posts: this.db.posts.length,
+      comments: this.db.comments.length,
+      dms: this.db.dms.length,
+      targets: Object.keys(this.db.targets).length,
+      ai: { enabled: true, model: this.ai.label, ok: this.ai.lastOk, error: this.ai.lastError },
+      balance: await this.adminBalance(),
+    };
+  }
+
+  async adminReset(scope: 'class' | 'posts') {
+    this.requireAdmin();
+    if (scope === 'class') {
+      const fresh = buildFromSeed();
+      fresh.energy = 0;
+      fresh.energyHistory = [{ t: Date.now(), v: 0 }];
+      fresh.lastReason = 'Fresh session. The room starts over.';
+      this.db = fresh;
+    } else {
+      this.db.posts = [];
+      this.db.comments = [];
+      this.db.dms = [];
+      this.db.targets = {};
+      this.db.energy = 0;
+      this.db.energyHistory = [{ t: Date.now(), v: 0 }];
+      this.db.morale = 34;
+      this.db.lastReason = 'The board was wiped clean.';
+    }
+    this.balanceCache = null;
+    this.save();
+    this.notify();
+  }
+
+  async adminEnergy(value: number) {
+    this.requireAdmin();
+    this.bump(value - this.db.energy, 'The host adjusted the room.');
+    this.save();
+    this.notify();
   }
 
 }
