@@ -192,15 +192,21 @@ export function Admin() {
       <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-ink-950/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[900px] items-center gap-3 px-4 py-2.5">
           <OrbitMark size={28} />
-          <div>
+          <div className="min-w-0">
             <div className="font-display text-[15px] font-bold leading-tight">Admin</div>
-            <div className="text-[10.5px] text-[#5f5f70]">controls only · no message reading</div>
+            <div className="hidden text-[10.5px] text-[#5f5f70] sm:block">
+              controls only · no message reading
+            </div>
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Link to="/" className="btn-ghost !px-3 !py-1.5 !text-[11.5px]">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Link to="/" className="btn-ghost whitespace-nowrap !px-2.5 !py-1.5 !text-[11.5px]">
               <ArrowLeft className="h-3.5 w-3.5" /> Orbit
             </Link>
-            <button type="button" onClick={signOut} className="btn-ghost !px-3 !py-1.5 !text-[11.5px]">
+            <button
+              type="button"
+              onClick={signOut}
+              className="btn-ghost whitespace-nowrap !px-2.5 !py-1.5 !text-[11.5px]"
+            >
               <LogOut className="h-3.5 w-3.5" /> Sign out
             </button>
           </div>
