@@ -35,7 +35,7 @@ jobs:
         run: npm run build
         env:
           # Optional: set a repository variable VITE_API_URL to your deployed API.
-          # Leave it unset to run the offline demo on Pages.
+          # Leave it unset to use the built-in key in solo mode on Pages.
           VITE_API_URL: ${{ vars.VITE_API_URL }}
 
       - uses: actions/configure-pages@v5

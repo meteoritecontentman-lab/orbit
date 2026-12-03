@@ -174,6 +174,14 @@ export class RemoteBackend implements Backend {
     return data as T;
   }
 
+  hasAdminSession() {
+    try {
+      return Boolean(localStorage.getItem(ADMIN_KEY));
+    } catch {
+      return false;
+    }
+  }
+
   async adminLogin(password: string) {
     const res = await this.adminRequest<{ token: string }>('/api/admin/login', {
       method: 'POST',

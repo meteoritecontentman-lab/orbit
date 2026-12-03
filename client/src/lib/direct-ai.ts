@@ -10,6 +10,7 @@
  * room. For a whole class, connect the API server instead.
  */
 import SYSTEM_PROMPT from '../../../content/system-prompt.txt?raw';
+import { getActiveKey } from './default-key';
 import type { PostType } from './types';
 
 const BASE = 'https://api.deepseek.com';
@@ -287,7 +288,7 @@ async function providerCall(
   provider: AiProvider,
   messages: { role: string; content: string }[],
 ): Promise<string> {
-  const key = localStorage.getItem('orbit.key');
+  const key = getActiveKey();
   if (!key) throw new Error('No DeepSeek key saved on this device.');
 
   const controller = new AbortController();

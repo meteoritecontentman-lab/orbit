@@ -1,3 +1,4 @@
+import { getActiveKey } from './default-key';
 import { createDirectProvider } from './direct-ai';
 import { RemoteBackend } from './remote';
 import { SoloBackend } from './solo';
@@ -6,6 +7,7 @@ import type { Backend } from './types';
 const API_KEY = 'orbit.api';
 const MODE_KEY = 'orbit.mode';
 const DEEPSEEK_KEY = 'orbit.key';
+const CUSTOM_KEY = 'orbit.key.custom';
 
 /** Build-time default, e.g. VITE_API_URL=https://orbit-api.onrender.com */
 const ENV_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
@@ -70,21 +72,27 @@ async function reachable(base: string): Promise<boolean> {
 
 /**
  * Choose a backend:
- *  1. An explicit class-server URL (or the deployed default) — shared room.
+ *  1. Explicit class-server URL (or deployed default) — shared room.
  *  2. Same-origin API — shared room.
- *  3. The host's own DeepSeek key on this device — real AI, single device.
- *  4. Nothing → the connect screen. There is no scripted fallback any more.
+ *  3. Solo mode with the built-in or a user-saved DeepSeek key.
+ *
+ * We always have the built-in key, so this should not return null in normal
+ * operation. The connect screen is removed; the app opens straight in.
  */
 export async function getBackend(force = false): Promise<Backend | null> {
   if (cached && !force) return cached;
 
-  if (getMode() !== 'local') {
+  const mode = getMode();
+  if (mode !== 'local') {
     const server = getServerUrl();
     if (server) {
       cached = new RemoteBackend(server);
       return cached;
     }
-    if (await reachable(window.location.origin)) {
+    // Static hosting (GitHub Pages) never has an API on this origin, and a
+    // failed probe just logs a noisy 404. Skip it there.
+    const hostedStatic = /\.github\.io$/i.test(window.location.hostname);
+    if (!hostedStatic && (await reachable(window.location.origin))) {
       cached = new RemoteBackend('');
       try {
         localStorage.setItem(MODE_KEY, 'server');
@@ -95,14 +103,9 @@ export async function getBackend(force = false): Promise<Backend | null> {
     }
   }
 
-  const key = getSavedKey();
-  if (key) {
-    cached = new SoloBackend(createDirectProvider(key));
-    return cached;
-  }
-
-  cached = null;
-  return null;
+  const key = getActiveKey();
+  cached = new SoloBackend(createDirectProvider(key));
+  return cached;
 }
 
 export async function connectServer(input: string): Promise<Backend> {
@@ -124,14 +127,18 @@ export function connectSoloKey(key: string): Backend {
     throw new Error('That does not look like a DeepSeek key (it starts with sk-).');
   }
   localStorage.setItem(DEEPSEEK_KEY, trimmed);
+  localStorage.setItem(CUSTOM_KEY, '1');
   localStorage.setItem(MODE_KEY, 'local');
   localStorage.removeItem(API_KEY);
   return (cached = new SoloBackend(createDirectProvider(trimmed)));
 }
 
+/** Remove a user-saved key and fall back to the built-in key. */
 export function forgetSoloKey() {
   localStorage.removeItem(DEEPSEEK_KEY);
-  localStorage.removeItem(MODE_KEY);
+  localStorage.removeItem(CUSTOM_KEY);
+  localStorage.setItem(MODE_KEY, 'local');
+  localStorage.removeItem(API_KEY);
   cached = null;
 }
 
@@ -153,6 +160,7 @@ export function consumeKeyFromUrl() {
     if (!key || !/^sk-[a-zA-Z0-9]{20,}$/.test(key.trim())) return;
 
     localStorage.setItem(DEEPSEEK_KEY, key.trim());
+    localStorage.setItem(CUSTOM_KEY, '1');
     localStorage.setItem(MODE_KEY, 'local');
     localStorage.removeItem(API_KEY);
     cached = null;

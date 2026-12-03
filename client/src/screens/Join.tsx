@@ -81,13 +81,13 @@ export function Join() {
             </span>
             <span className="chip">
               {isLocal ? <KeyRound className="h-3 w-3" /> : <Wifi className="h-3 w-3" />}
-              {isLocal ? 'solo · your key' : 'class server'}
+              {isLocal ? 'solo · this device' : 'class server'}
             </span>
             <span
               className={cn('chip', aiBroken && '!border-rose-500/30 !bg-rose-500/10 !text-rose-300')}
               title={ai?.detail}
             >
-              {isLocal ? 'scripted crowd' : aiBroken ? 'AI error' : aiOn ? 'AI crowd on' : 'scripted crowd'}
+              {aiBroken ? 'AI error' : aiOn ? 'AI crowd on' : 'AI off'}
             </span>
           </div>
         </div>
@@ -102,8 +102,8 @@ export function Join() {
 
             {isLocal && !aiBroken && (
               <div className="mt-3 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-emerald-200/90">
-                <span className="font-semibold">Solo mode.</span> Real DeepSeek calls from this browser, using
-                your key. Only this device shares the room — for a whole class, connect the server.
+                <span className="font-semibold">Ready to go.</span> The crowd is live on this device. For one
+                shared room across every phone in class, connect the server.
               </div>
             )}
 
@@ -177,7 +177,7 @@ export function Join() {
               <div className="mt-3 rounded-xl border border-white/[0.07] bg-ink-900 p-3">
                 <p className="text-[11px] leading-relaxed text-[#7c7c90]">
                   {isLocal
-                    ? 'You are in solo mode (this browser, your key). Connect the class server to share one room across every phone.'
+                    ? 'This device has its own room. Connect the class server to share one room across every phone.'
                     : 'Connected to a class server.'}{' '}
                   Paste the class server address.
                 </p>

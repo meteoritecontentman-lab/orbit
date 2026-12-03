@@ -1,8 +1,7 @@
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { useStore } from './store';
 import { Shell, OrbitMark } from './components/Shell';
 import { Join } from './screens/Join';
-import { Connect } from './screens/Connect';
 import { Admin } from './screens/Admin';
 import { Feed } from './screens/Feed';
 import { PostDetail } from './screens/PostDetail';
@@ -33,12 +32,8 @@ function StudentLayout() {
 }
 
 export default function App() {
-  const { booting, backend } = useStore();
-  const location = useLocation();
+  const { booting } = useStore();
   if (booting) return <BootSplash />;
-
-  const isAdminRoute = location.pathname === '/admin';
-  if (!backend && !isAdminRoute) return <Connect />;
 
   return (
     <Routes>

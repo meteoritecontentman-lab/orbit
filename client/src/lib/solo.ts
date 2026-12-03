@@ -8,6 +8,7 @@
  * Single device only. For a shared class room, connect the API server.
  */
 import seedData from '../../../content/seed.json';
+import { getActiveKey } from './default-key';
 import type { AiProvider, ReactionInput } from './direct-ai';
 import type {
   AdminBalance,
@@ -600,6 +601,10 @@ export class SoloBackend implements Backend {
     }
   }
 
+  hasAdminSession() {
+    return localStorage.getItem('orbit.admin.solo') === '1';
+  }
+
   async adminLogin(password: string) {
     if (password !== 'orbit-admin') throw new Error('Wrong password.');
     localStorage.setItem('orbit.admin.solo', '1');
@@ -612,7 +617,7 @@ export class SoloBackend implements Backend {
   private async adminBalance(): Promise<AdminBalance> {
     if (this.balanceCache && Date.now() - this.balanceCache.at < 60_000) return this.balanceCache.value;
     const threshold = 2;
-    const key = localStorage.getItem('orbit.key');
+    const key = getActiveKey();
     let value: AdminBalance;
 
     if (!key) {

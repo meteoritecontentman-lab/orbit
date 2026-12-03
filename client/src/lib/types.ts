@@ -133,6 +133,7 @@ export interface Backend {
   refreshFeed(): Promise<void>;
   profile(username: string): Promise<ProfileData>;
   subscribe(onChange: () => void): () => void;
+  hasAdminSession(): boolean;
   adminLogin(password: string): Promise<void>;
   adminLogout(): Promise<void>;
   adminStatus(): Promise<AdminStatus>;

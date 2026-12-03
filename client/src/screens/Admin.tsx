@@ -31,6 +31,10 @@ export function Admin() {
 
   const load = useCallback(async () => {
     if (!backend) return;
+    if (!backend.hasAdminSession()) {
+      setAuthed(false);
+      return;
+    }
     try {
       const next = await backend.adminStatus();
       setStatus(next);
